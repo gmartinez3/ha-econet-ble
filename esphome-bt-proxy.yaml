@@ -1,0 +1,29 @@
+substitutions:
+  name: sample-bt-proxy
+  friendly_name: sample-bt-proxy
+
+packages:
+  esphome.bluetooth-proxy: "github://esphome/bluetooth-proxies/esp32-generic/esp32-generic-s3.yaml@main"
+
+esphome:
+  name: ${name}
+  name_add_mac_suffix: false
+  friendly_name: ${friendly_name}
+
+# api:
+#   encryption:
+#     key: "replaceme"
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+
+esp32_ble:
+  auth_req_mode: bond
+  io_capability: none
+  max_connections: 4
+
+esp32_ble_tracker:
+  scan_parameters:
+    interval: 320ms
+    window: 300ms
