@@ -50,19 +50,37 @@ Climate section and shows the mode at a glance:
 - **Preset** — the compressor stage, `Low` or `High`. This is what separates
   `LO COOL` from `HI COOL`; `HVACMode` has no concept of staging, so the stage
   is carried as a preset instead.
-- **Current temperature** — `TEMP_OAT` (outside air, as measured by the ODU).
 
 The BLE protocol here only implements reads, so the entity is read-only: it
 advertises just the mode and preset the unit is currently in, leaving nothing to
 switch to.
 
+### Why there is no current temperature
+
+Nothing the ODU reports is a room air temperature. Every reading other than
+`TEMP_OAT` is refrigerant-side, and which coil a saturation temperature
+describes flips with the reversing valve:
+
+| Reading | In cooling | In heating |
+|---|---|---|
+| Saturated Suction (`TEMP_SST`) | indoor coil (evaporator) | outdoor coil (evaporator) |
+| Saturated Liquid (`TEMP_SLT`) | outdoor coil (condenser) | indoor coil (condenser) |
+
+A coil also has to sit well away from the air it exchanges with — that gap is
+the driving force for the heat transfer — so a refrigerant temperature is never
+room temperature. `TEMP_OAT` is the one true air measurement, but the ODU lives
+in an outdoor area that already carries outside temp as its own temperature
+badge, so repeating it on this tile adds nothing. It remains available as the
+Outside Temp sensor.
+
 ### Seeing the action and stage on a dashboard
 
 Home Assistant's tile card defaults to `state · current_temperature` for climate
-entities (`DEFAULT_STATE_CONTENT_DOMAINS` in the frontend), so the auto-generated
-tile on an area page reads e.g. `Cool · 88.5 °F` — the mode, but not the action
-or the stage. Both are always in the more-info dialog. To get them on the tile
-itself, place your own card with an explicit `state_content`:
+entities (`DEFAULT_STATE_CONTENT_DOMAINS` in the frontend). With no current
+temperature, undefined entries are dropped, so the auto-generated tile on an area
+page reads just `Cool` — the mode, but not the action or the stage. Both are
+always in the more-info dialog. To get them on the tile itself, place your own
+card with an explicit `state_content`:
 
 ```yaml
 type: tile
@@ -70,8 +88,7 @@ entity: climate.heat_pump
 state_content:
   - hvac_action
   - preset_mode
-  - current_temperature
-# -> "Cooling · High · 88.5 °F"
+# -> "Cooling · High"
 ```
 
 ### Mode strings

@@ -182,11 +182,13 @@ class OduClimate(OduBaseEntity, ClimateEntity):
         preset = self.preset_mode
         return [preset] if preset is not None else []
 
-    @property
-    def current_temperature(self) -> float | None:
-        # Outside air, as measured by the outdoor unit itself.
-        value = self._value("TEMP_OAT")
-        return value if isinstance(value, (int, float)) else None
+    # Deliberately no current_temperature. Nothing the ODU reports is a room
+    # air temperature: every other reading is refrigerant-side, and which coil
+    # a saturation temp describes flips with the reversing valve. TEMP_OAT is
+    # the only true air measurement, but the device lives in the outdoor area,
+    # which already carries outside temp as its own temperature badge -- so
+    # repeating it on this tile says nothing. The Outside Temp sensor is still
+    # published separately.
 
     @property
     def available(self) -> bool:
