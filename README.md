@@ -29,6 +29,59 @@ Then:
 3. Enable the integration
 4. Once your Bluetooth `EcoNet-ODU` device is found, a prompt should appear in Home Assistant's "Devices and Services" page asking if you want to add it.
 
+## Entities
+
+Everything the ODU reports is exposed as a sensor. On top of that there is one
+read-only **climate** entity representing the heat pump itself.
+
+The climate entity exists because Home Assistant's "Areas" (By area) dashboard
+only renders a fixed list of domains — `climate`, `humidifier`, `water_heater`,
+`fan`, `light`, `cover`, `media_player` and a few others. The `sensor` domain is
+not among them, so the `Operating Mode` / `Equipment Operating Status` sensors
+can never show up on an area page. The climate entity lands in the area's
+Climate section and shows the mode at a glance:
+
+- **HVAC mode** — `heat`, `cool` or `off`, read from `VSHP_CMD`, falling back to
+  `HVACMODE`.
+- **HVAC action** — `heating`, `cooling`, `defrosting`, `idle` or `off`.
+  `idle` means a mode is commanded but the compressor is stopped (`ISCSPEED` and
+  `PRCNTCAP` both zero). A defrost on either mode object wins over the commanded
+  mode.
+- **Preset** — the compressor stage, `Low` or `High`. This is what separates
+  `LO COOL` from `HI COOL`; `HVACMode` has no concept of staging, so the stage
+  is carried as a preset instead.
+- **Current temperature** — `TEMP_OAT` (outside air, as measured by the ODU).
+
+The BLE protocol here only implements reads, so the entity is read-only: it
+advertises just the mode and preset the unit is currently in, leaving nothing to
+switch to.
+
+### Seeing the action and stage on a dashboard
+
+Home Assistant's tile card defaults to `state · current_temperature` for climate
+entities (`DEFAULT_STATE_CONTENT_DOMAINS` in the frontend), so the auto-generated
+tile on an area page reads e.g. `Cool · 88.5 °F` — the mode, but not the action
+or the stage. Both are always in the more-info dialog. To get them on the tile
+itself, place your own card with an explicit `state_content`:
+
+```yaml
+type: tile
+entity: climate.heat_pump
+state_content:
+  - hvac_action
+  - preset_mode
+  - current_temperature
+# -> "Cooling · High · 88.5 °F"
+```
+
+### Mode strings
+
+Confirmed values from the board are `OFF`, `LO COOL`, `HI COOL`, `LO HEAT` and
+`HI HEAT`. The defrost wording has not been observed yet, so matching is done on
+substrings (`COOL`, `HEAT`, `DEFROST`, `OFF`) rather than an exact table, and the
+stage is read from a leading `LO`/`HI` token. An unrecognised value logs a
+warning once and marks the entity unavailable — if you see one, please report it.
+
 ## Other
 
 I made this because I've been having [consistent issues with my professionally-installed setup while in heating mode](https://www.reddit.com/r/hvacadvice/comments/1skuwpf/subcooling_of_53f_on_a_410a_unit/). If you're an HVAC person reading this, and feel like helping out, please send me a message :) Cheers
