@@ -1,14 +1,18 @@
 {
   "domain": "econet_odu",
-  "name": "VCreamy BLE Rheem/Ruud EcoNet ODU",
+  "name": "EcoNet BLE HVAC",
   "version": "0.1.0",
-  "documentation": "https://github.com/AlbinoDrought/vcreamy-ha-ble-econet-odu",
-  "issue_tracker": "https://github.com/AlbinoDrought/vcreamy-ha-ble-econet-odu",
+  "documentation": "https://github.com/gmartinez3/ha-econet-ble",
+  "issue_tracker": "https://github.com/gmartinez3/ha-econet-ble/issues",
   "codeowners": [],
   "config_flow": true,
-  "dependencies": ["bluetooth_adapters"],
+  "dependencies": [
+    "bluetooth_adapters"
+  ],
   "iot_class": "local_polling",
-  "requirements": ["bleak-retry-connector>=3.5.0"],
+  "requirements": [
+    "bleak-retry-connector>=3.5.0"
+  ],
   "bluetooth": [
     {
       "local_name": "EcoNet-ODU*",

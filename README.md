@@ -1,104 +1,122 @@
-# VCreamy HA BLE EcoNet ODU Integration
+# EcoNet BLE HVAC — Home Assistant integration
 
-<p align="center">
-    <img src="./.readme/ha.png" alt="VCreamy HA BLE EcoNet ODU Screenshot">
-      <p align="center">The creamiest integration for looking at your BLE EcoNet ODU data from within HomeAssistant</p>
-    <p align="center">
-        <a href="https://github.com/AlbinoDrought/vcreamy-ha-ble-econet-odu/blob/master/LICENSE"><img alt="CC0-1.0 License" src="https://img.shields.io/github/license/AlbinoDrought/vcreamy-ha-ble-econet-odu"></a>
-    </p>
-</p>
+Local, cloud-free Home Assistant telemetry for Rheem/Ruud **EcoNet** HVAC
+equipment over Bluetooth LE — heat pumps **and** furnaces, air handlers, and
+package units — via an [ESPHome bluetooth_proxy](https://esphome.io/components/bluetooth_proxy/).
 
-**Warning**: this project is vibecoded (the "v" in "vcreamy").
+No EcoNet Control Center required. No cloud account. No RS485 wiring.
 
-If you have [an ESPHome bluetooth_proxy](https://esphome.io/components/bluetooth_proxy/) configured, this lets you show the stats of your BLE-compat EcoNet (Rheem/Ruud) ODU in Home Assistant.
+## Why this exists
 
-[See the vibecoded wire protocol doc here](./ODU_BLE_PROTOCOL.md).
+EcoNet equipment carries a BLE radio used by the Rheem contractor app. This
+integration speaks the same protocol, so the data the technician sees —
+refrigerant pressures, compressor speed, blower CFM/RPM, combustion state,
+static pressure, alarms — lands in Home Assistant as ordinary sensors.
 
-## Setup
+**It is especially valuable for legacy (non-communicating / 24V thermostat)
+installations.** On those, the RS485 bus broadcasts almost nothing and even
+direct datapoint reads are refused (esphome-econet
+[discussion #746](https://github.com/esphome-econet/esphome-econet/discussions/746))
+— but the BLE interface keeps serving telemetry, including the `HWSTATUS`
+composite block the contractor app itself reads. If your system uses a Nest,
+ecobee, Honeywell or any conventional thermostat, BLE is the *only* way to
+monitor this equipment.
 
-You must already have this stuff working:
+## Equipment support
 
-1. Ensure you have [an ESPHome bluetooth_proxy](https://esphome.io/components/bluetooth_proxy/) up and running in Home Assistant already.
-    - I had to enable esp32_ble's auth_req_mode `bond` for mine to work. [See my exact ESPHome bluetooth_proxy config here](./esphome-bt-proxy.yaml).
-2. Home Assistant has a page where you can list all visible Bluetooth devices. Make sure you can see a device starting with `EcoNet-ODU` in there.
+| Equipment | Advertised name | Status |
+|---|---|---|
+| Heat pump / condensing unit | `EcoNet-ODU*` | ✅ Full object set — refrigerant pressures/temps, superheat/subcooling, compressor/inverter detail, power, alarms |
+| Gas furnace | `EcoNet-FRN*` | ✅ Combustion state (flame/inducer/gas valve incl. staging), blower CFM/RPM (via composite decode), alarms, identity |
+| Ultra-low-NOx furnace | `EcoNet-ULN*` | 🔬 Same board family as FRN — should work, untested |
+| Air handler | `EcoNet-AHU*` | 🔬 Untested — object dictionary seeded, discovery oracle reports what your board serves |
+| Package unit | `EcoNet-PKG*` | 🔬 Untested — same as above |
 
-Then:
+Validated on: RD16-series heat pump + two R962V-class furnaces
+(`AC-FRN1-F1-01-19` firmware), all legacy-wired. The discovery instrumentation
+means unsupported objects fail gracefully and report exactly what your
+firmware serves — see the log line `object discovery report` after startup.
 
-1. Copy the [custom_components](./custom_components/) directory from this repository to your Home Assistant config dir, or otherwise install this as a custom component (I'm not a Home Assistant pro)
-2. Restart Home Assistant if required
-3. Enable the integration
-4. Once your Bluetooth `EcoNet-ODU` device is found, a prompt should appear in Home Assistant's "Devices and Services" page asking if you want to add it.
+### The legacy-install detail (furnaces)
+
+On legacy installs the furnace refuses individual airflow objects
+(`F_ACTCFM` etc.) with the `0x15` UNSUPPORTED sentinel — but serves the 128-byte
+`HWSTATUS` composite block, which is what the contractor app reads. This
+integration decodes it by byte offsets confirmed through differential
+running-vs-idle analysis:
+
+| bytes | meaning | confidence |
+|---|---|---|
+| 2–3 | blower CFM (big-endian) | confirmed — cross-validated ratio vs contractor-app reference |
+| 6–7 | blower RPM (big-endian) | confirmed — same |
+| 10 | static pressure, centi-inWC | experimental — scaling not yet manometer-validated |
+
+## Requirements
+
+1. An [ESPHome bluetooth_proxy](https://esphome.io/components/bluetooth_proxy/)
+   within BLE range of the equipment, with bonding enabled:
+   ```yaml
+   bluetooth_proxy:
+     active: true
+   esp32_ble:
+     auth_req_mode: bond
+     io_capability: none
+   ```
+   (Derived from the upstream author's [proven config](./esphome-bt-proxy.yaml).)
+2. The equipment visible in Home Assistant's Bluetooth advertisement monitor
+   as `EcoNet-*`.
+
+## Installation
+
+1. Copy [`custom_components/econet_odu`](./custom_components/econet_odu) into
+   your Home Assistant `config/custom_components/` directory.
+2. Restart Home Assistant.
+3. Each `EcoNet-*` device appears under Settings → Devices & Services as a
+   discovered integration — confirm each one. First poll bonds automatically.
+4. Recommended scan interval: 120–300 s (integration options). A full refresh
+   is many round trips over BLE.
+
+> **Note:** BLE is one-connection-at-a-time. While the Rheem contractor app
+> (or nRF Connect) is connected to a unit, polling pauses — it resumes
+> automatically when the app disconnects.
+
+The integration domain remains `econet_odu` for continuity with the upstream
+codebase this forked from; renaming is planned as a breaking-change release.
 
 ## Entities
 
-Everything the ODU reports is exposed as a sensor. On top of that there is one
-read-only **climate** entity representing the heat pump itself.
+Everything the board serves is exposed as sensors — refrigerant circuit
+detail on heat pumps (suction/liquid pressure, superheat, subcooling,
+discharge temp, EXV position), compressor speed/current, fan RPM, power,
+outdoor temperature, plus operating mode and a read-only climate entity for
+area dashboards. Furnaces expose combustion state, blower CFM/RPM, static
+pressure (experimental), identity and alarms. Active fault sensors carry the
+board's own fault text as attributes.
 
-The climate entity exists because Home Assistant's "Areas" (By area) dashboard
-only renders a fixed list of domains — `climate`, `humidifier`, `water_heater`,
-`fan`, `light`, `cover`, `media_player` and a few others. The `sensor` domain is
-not among them, so the `Operating Mode` / `Equipment Operating Status` sensors
-can never show up on an area page. The climate entity lands in the area's
-Climate section and shows the mode at a glance:
+## Protocol documentation
 
-- **HVAC mode** — `heat`, `cool` or `off`, read from `VSHP_CMD`, falling back to
-  `HVACMODE`.
-- **HVAC action** — `heating`, `cooling`, `defrosting`, `idle` or `off`.
-  `idle` means a mode is commanded but the compressor is stopped (`ISCSPEED` and
-  `PRCNTCAP` both zero). A defrost on either mode object wins over the commanded
-  mode.
-- **Preset** — the compressor stage, `Low` or `High`. This is what separates
-  `LO COOL` from `HI COOL`; `HVACMode` has no concept of staging, so the stage
-  is carried as a preset instead.
+The wire protocol is documented in [ODU_BLE_PROTOCOL.md](./ODU_BLE_PROTOCOL.md)
+— transport, framing, CRC, object model, equipment board addresses. Contributions
+expanding the object map (especially air handler/package unit captures, further
+HWSTATUS offset decoding, static-pressure scaling validation) are very welcome —
+the discovery tooling described above is built in precisely so you can generate
+that evidence from your own hardware.
 
-The BLE protocol here only implements reads, so the entity is read-only: it
-advertises just the mode and preset the unit is currently in, leaving nothing to
-switch to.
+## Origin and attribution
 
-### Why there is no current temperature
+This project began as a fork of
+[AlbinoDrought/vcreamy-ha-ble-econet-odu](https://github.com/AlbinoDrought/vcreamy-ha-ble-econet-odu),
+which reverse-engineered the BLE protocol and built the ODU foundation —
+including the protocol document that made the multi-equipment work possible.
+Upstream pull requests were disabled at the time, so development continues
+here as a standalone project. Original license CC0 — preserved. Full credit
+to the original author for the hard part.
 
-Nothing the ODU reports is a room air temperature. Every reading other than
-`TEMP_OAT` is refrigerant-side, and which coil a saturation temperature
-describes flips with the reversing valve:
+## Safety
 
-| Reading | In cooling | In heating |
-|---|---|---|
-| Saturated Suction (`TEMP_SST`) | indoor coil (evaporator) | outdoor coil (evaporator) |
-| Saturated Liquid (`TEMP_SLT`) | outdoor coil (condenser) | indoor coil (condenser) |
+Read-only by design: the integration only ever *reads* diagnostic objects.
+Nothing in the data path can command the equipment.
 
-A coil also has to sit well away from the air it exchanges with — that gap is
-the driving force for the heat transfer — so a refrigerant temperature is never
-room temperature. `TEMP_OAT` is the one true air measurement, but the ODU lives
-in an outdoor area that already carries outside temp as its own temperature
-badge, so repeating it on this tile adds nothing. It remains available as the
-Outside Temp sensor.
+## License
 
-### Seeing the action and stage on a dashboard
-
-Home Assistant's tile card defaults to `state · current_temperature` for climate
-entities (`DEFAULT_STATE_CONTENT_DOMAINS` in the frontend). With no current
-temperature, undefined entries are dropped, so the auto-generated tile on an area
-page reads just `Cool` — the mode, but not the action or the stage. Both are
-always in the more-info dialog. To get them on the tile itself, place your own
-card with an explicit `state_content`:
-
-```yaml
-type: tile
-entity: climate.heat_pump
-state_content:
-  - hvac_action
-  - preset_mode
-# -> "Cooling · High"
-```
-
-### Mode strings
-
-Confirmed values from the board are `OFF`, `LO COOL`, `HI COOL`, `LO HEAT` and
-`HI HEAT`. The defrost wording has not been observed yet, so matching is done on
-substrings (`COOL`, `HEAT`, `DEFROST`, `OFF`) rather than an exact table, and the
-stage is read from a leading `LO`/`HI` token. An unrecognised value logs a
-warning once and marks the entity unavailable — if you see one, please report it.
-
-## Other
-
-I made this because I've been having [consistent issues with my professionally-installed setup while in heating mode](https://www.reddit.com/r/hvacadvice/comments/1skuwpf/subcooling_of_53f_on_a_410a_unit/). If you're an HVAC person reading this, and feel like helping out, please send me a message :) Cheers
+CC0 1.0 Universal — see [LICENSE](./LICENSE).
