@@ -131,7 +131,7 @@ class OduCoordinator(DataUpdateCoordinator[dict]):
                 f"{key}={status}"
                 for key, status in sorted(session.key_status.items())
             )
-            _LOGGER.warning(
+            _LOGGER.info(
                 "%s object discovery report (%s): %s",
                 self.address, self.category, report,
             )
@@ -145,13 +145,13 @@ class OduCoordinator(DataUpdateCoordinator[dict]):
                 and key in session.key_frame
             )
             for key in undecoded:
-                _LOGGER.warning(
+                _LOGGER.info(
                     "%s undecoded object %s raw frame: %s",
                     self.address, key, session.key_frame[key],
                 )
             hwstatus = raw.get("HWSTATUS")
             if hwstatus:
-                _LOGGER.warning(
+                _LOGGER.info(
                     "%s HWSTATUS composite block: %s",
                     self.address, hwstatus,
                 )

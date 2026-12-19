@@ -68,6 +68,8 @@ class OduSensor(OduBaseEntity, SensorEntity):
         self._attr_unique_id = f"{coordinator.address}_{obj.key}"
         if obj.diagnostic:
             self._attr_entity_category = EntityCategory.DIAGNOSTIC
+        if obj.disabled_by_default:
+            self._attr_entity_registry_enabled_default = False
         unit, device_class = _UNITS.get(obj.unit or "", (None, None))
         self._attr_native_unit_of_measurement = unit
         self._attr_device_class = device_class
