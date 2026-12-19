@@ -29,6 +29,9 @@ class OduObject:
     #: entity reports unavailable rather than publishing a fake reading.
     sentinels: tuple[float, ...] = ()
     diagnostic: bool = False
+    #: Not read on the wire: value is derived from another object's payload
+    #: (the HWSTATUS composite block).
+    derived: bool = False
 
 
 _TEMP_SENTINEL = (-40.0,)
@@ -102,6 +105,15 @@ FRN_OBJECTS: tuple[OduObject, ...] = (
     # UNSUPPORTED on legacy installs. Exposed raw while the BLE-side format
     # is confirmed; offset parsing lands once verified.
     OduObject("HWSTATUS", "Raw Status Block", None, "text", diagnostic=True),
+    # Derived from the HWSTATUS composite block (BLE layout, 128 bytes).
+    # Offsets confirmed by differential analysis of running-vs-idle
+    # captures on AC-FRN1-F1-01-19: CFM and RPM zero when idle, and the
+    # RPM/CFM ratio matches contractor-app reference captures.
+    OduObject("HW_CFM", "Blower CFM", "cfm", "int", derived=True),
+    OduObject("HW_RPM", "Blower RPM", "rpm", "int", derived=True),
+    # Leading static-pressure candidate: byte 10, centi-inches of water
+    # column. EXPERIMENTAL: scaling not yet validated against a manometer.
+    OduObject("HW_STATP", "Static Pressure (Composite)", "inH2O", "float", diagnostic=True, derived=True),
     OduObject("F_ACTCFM", "Current CFM", "cfm", "int"),
     OduObject("F_CMDCFM", "Commanded CFM", "cfm", "int"),
     OduObject("F_ACTRPM", "Current Blower RPM", "rpm", "int"),

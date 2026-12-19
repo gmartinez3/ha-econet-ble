@@ -87,7 +87,7 @@ class OduCoordinator(DataUpdateCoordinator[dict]):
         self.category = category
         self._history = history
         self.objects = OBJECTS_BY_CATEGORY.get(category, OBJECTS_BY_CATEGORY["odu"])
-        self._read_keys = tuple(o.key for o in self.objects)
+        self._read_keys = tuple(o.key for o in self.objects if not o.derived)
         self._dest = next(
             (info[1] for info in EQUIPMENT_TYPES.values() if info[0] == category),
             ODU_ADDR,
@@ -156,6 +156,10 @@ class OduCoordinator(DataUpdateCoordinator[dict]):
                     self.address, hwstatus,
                 )
 
+        hwstatus_raw = raw.get("HWSTATUS")
+        if isinstance(hwstatus_raw, str) and hwstatus_raw:
+            raw.update(parse_hwstatus(hwstatus_raw))
+
         values = {key: clean(key, value) for key, value in raw.items()}
         if self.category == "odu":
             suppress_absent_indoor(values)
@@ -168,3 +172,23 @@ class OduCoordinator(DataUpdateCoordinator[dict]):
             "alarm_history": history,
             "max_frame": session.max_frame,
         }
+
+
+def parse_hwstatus(hexblock: str) -> dict:
+    """Slice the BLE HWSTATUS composite block into derived values.
+
+    BLE layout differs from the RS485 bus broadcast (128 vs 138+ bytes);
+    offsets here were confirmed against running-vs-idle captures on
+    AC-FRN1-F1-01-19 furnace firmware.
+    """
+    try:
+        b = bytes(int(part, 16) for part in hexblock.split("-"))
+    except ValueError:
+        return {}
+    if len(b) < 11:
+        return {}
+    return {
+        "HW_CFM": (b[2] << 8) + b[3],
+        "HW_RPM": (b[6] << 8) + b[7],
+        "HW_STATP": round(b[10] / 100.0, 3),
+    }
