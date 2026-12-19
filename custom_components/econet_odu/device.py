@@ -21,6 +21,7 @@ from .protocol import (
     parse_single,
     scan_record_types,
     select_characteristics,
+    to_hex,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -52,6 +53,9 @@ class OduSession:
         #: is the discovery signal for equipment whose object dictionary is
         #: not yet documented.
         self.key_status: dict[str, str] = {}
+        #: Per-key raw response frame hex, for reverse-engineering objects
+        #: whose encoding is not yet understood.
+        self.key_frame: dict[str, str] = {}
 
     def _on_notify(self, _sender, data: bytearray) -> None:
         if self._reply is not None and not self._reply.done():
@@ -107,6 +111,7 @@ class OduSession:
             return None
         dtype = frame[14] if len(frame) > 14 else -1
         self.key_status[name] = ERRORS.get(dtype, "ok")
+        self.key_frame[name] = to_hex(frame)
         return parse_single(frame)[0]
 
     async def read_chunk(self, names: list[str]) -> list:
@@ -122,7 +127,8 @@ class OduSession:
         dtypes = scan_record_types(frame)
         dtypes += [-1] * (len(names) - len(dtypes))
         for name, dtype in zip(names, dtypes):
-            self.key_status[name] = ERRORS.get(dtype, "ok")
+            self.key_status[name] = ERRORS.get(dtype, "ok") if dtype >= 0 else "no record"
+            self.key_frame[name] = to_hex(frame)
         return values[: len(names)]
 
     async def read_status(self) -> dict:

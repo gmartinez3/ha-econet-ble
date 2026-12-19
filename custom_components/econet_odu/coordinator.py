@@ -132,6 +132,20 @@ class OduCoordinator(DataUpdateCoordinator[dict]):
                 "%s object discovery report (%s): %s",
                 self.address, self.category, report,
             )
+            # Keys the board answered but which produced no decoded value are
+            # the reverse-engineering frontier: dump their raw frames so the
+            # encoding can be analyzed byte-by-byte.
+            undecoded = sorted(
+                key for key in self._read_keys
+                if session.key_status.get(key) == "ok"
+                and raw.get(key) is None
+                and key in session.key_frame
+            )
+            for key in undecoded:
+                _LOGGER.warning(
+                    "%s undecoded object %s raw frame: %s",
+                    self.address, key, session.key_frame[key],
+                )
 
         values = {key: clean(key, value) for key, value in raw.items()}
         if self.category == "odu":
