@@ -17,7 +17,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     address: str = entry.data[CONF_ADDRESS]
     interval: int = entry.options.get(CONF_SCAN_INTERVAL_SECONDS, DEFAULT_SCAN_INTERVAL)
 
-    coordinator = OduCoordinator(hass, address, interval)
+    coordinator = OduCoordinator(
+        hass, address, interval, category=entry.data.get("category", "odu")
+    )
     await coordinator.async_config_entry_first_refresh()
     if not coordinator.last_update_success:
         raise ConfigEntryNotReady(f"could not read {address}")

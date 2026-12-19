@@ -13,6 +13,22 @@
     {
       "local_name": "EcoNet-ODU*",
       "connectable": true
+    },
+    {
+      "local_name": "EcoNet-FRN*",
+      "connectable": true
+    },
+    {
+      "local_name": "EcoNet-ULN*",
+      "connectable": true
+    },
+    {
+      "local_name": "EcoNet-AHU*",
+      "connectable": true
+    },
+    {
+      "local_name": "EcoNet-PKG*",
+      "connectable": true
     }
   ]
 }

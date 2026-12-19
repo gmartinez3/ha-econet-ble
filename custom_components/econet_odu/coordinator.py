@@ -10,8 +10,9 @@ from homeassistant.components import bluetooth
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
-from .const import DOMAIN, INDOOR_KEYS, OBJECTS_BY_KEY
+from .const import DOMAIN, INDOOR_KEYS, OBJECTS_BY_CATEGORY, OBJECTS_BY_KEY
 from .device import OduError, OduSession
+from .protocol import EQUIPMENT_TYPES, ODU_ADDR
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -66,7 +67,12 @@ class OduCoordinator(DataUpdateCoordinator[dict]):
     """Connect, read everything, disconnect. Repeat on an interval."""
 
     def __init__(
-        self, hass: HomeAssistant, address: str, interval: int, history: bool = False
+        self,
+        hass: HomeAssistant,
+        address: str,
+        interval: int,
+        history: bool = False,
+        category: str = "odu",
     ) -> None:
         super().__init__(
             hass,
@@ -75,7 +81,15 @@ class OduCoordinator(DataUpdateCoordinator[dict]):
             update_interval=timedelta(seconds=interval),
         )
         self.address = address
+        self.category = category
         self._history = history
+        self.objects = OBJECTS_BY_CATEGORY.get(category, OBJECTS_BY_CATEGORY["odu"])
+        self._read_keys = tuple(o.key for o in self.objects)
+        self._dest = next(
+            (info[1] for info in EQUIPMENT_TYPES.values() if info[0] == category),
+            ODU_ADDR,
+        )
+        self._discovery_reported = False
 
     async def _async_update_data(self) -> dict:
         # HA keeps a live advertisement registry across every adapter and proxy,
@@ -95,7 +109,7 @@ class OduCoordinator(DataUpdateCoordinator[dict]):
             max_attempts=2,
         )
         try:
-            session = OduSession(client)
+            session = OduSession(client, self._dest, self._read_keys)
             await session.start()
             raw = await session.read_status()
             active = await session.read_active_alarms()
@@ -108,8 +122,20 @@ class OduCoordinator(DataUpdateCoordinator[dict]):
             except Exception:  # noqa: BLE001 - teardown is best effort
                 _LOGGER.debug("disconnect failed", exc_info=True)
 
+        if not self._discovery_reported:
+            self._discovery_reported = True
+            report = ", ".join(
+                f"{key}={status}"
+                for key, status in sorted(session.key_status.items())
+            )
+            _LOGGER.warning(
+                "%s object discovery report (%s): %s",
+                self.address, self.category, report,
+            )
+
         values = {key: clean(key, value) for key, value in raw.items()}
-        suppress_absent_indoor(values)
+        if self.category == "odu":
+            suppress_absent_indoor(values)
         if not any(v is not None for v in values.values()):
             raise UpdateFailed("connected but no object returned a value")
 

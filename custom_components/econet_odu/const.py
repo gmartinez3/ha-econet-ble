@@ -13,9 +13,6 @@ CONF_SCAN_INTERVAL_SECONDS = "scan_interval_seconds"
 DEFAULT_SCAN_INTERVAL = 60
 MIN_SCAN_INTERVAL = 30
 
-#: Advertised name prefix
-NAME_PREFIX = "EcoNet-ODU"
-
 #: Per-command timeout
 COMMAND_TIMEOUT = 5.0
 
@@ -92,10 +89,49 @@ INDOOR_KEYS: tuple[str, ...] = (
     "IDU_SUCP",
 )
 
+#: Furnace object candidates. Names follow the firmware-documented EcoNet
+#: datapoint namespace (see esphome-econet discussion #746 and the Rheem
+#: contractor app's Bluetooth System Status screen). Boards answer
+#: "object not found" for anything they don't implement, so unimplemented
+#: candidates simply report unavailable -- probing is read-only and safe.
+FRN_OBJECTS: tuple[OduObject, ...] = (
+    OduObject("HVACMODE", "Equipment Operating Status", None, "text"),
+    OduObject("F_ACTCFM", "Current CFM", "cfm", "int"),
+    OduObject("F_CMDCFM", "Commanded CFM", "cfm", "int"),
+    OduObject("F_ACTRPM", "Current Blower RPM", "rpm", "int"),
+    OduObject("STATIC_P", "Static Pressure", "inH2O", "float"),
+    OduObject("FURNRTMP", "Return Air Temp", "°F", "float", _TEMP_SENTINEL),
+    OduObject("FURNSTMP", "Supply Air Temp", "°F", "float", _TEMP_SENTINEL),
+    OduObject("FLAMEPRS", "Flame Active", None, "text"),
+    OduObject("STRENGTH", "Strength of Flame", None, "text"),
+    OduObject("INDSTATE", "Inducer State", None, "text"),
+    OduObject("GASSTATE", "Gas Control State", None, "text", diagnostic=True),
+    OduObject("BLWRWATT", "Blower Power", "W", "float"),
+    OduObject("GAS_USED", "Lifetime Gas Used", "ft³", "float", diagnostic=True),
+    OduObject("FURNHBTU", "High Heat BTU Output", "BTU/h", "int"),
+    OduObject("FURNLBTU", "Low Heat BTU Output", "BTU/h", "int"),
+    OduObject("HEATSETP", "Heat Setpoint", "°F", "float", _TEMP_SENTINEL),
+    OduObject("FURNAFUE", "AFUE Rating", "%", "int", diagnostic=True),
+    OduObject("MDPRTNUM", "Model Data Part Number", None, "text", diagnostic=True),
+    OduObject("ALARMS", "Active Alarm Count", None, "int"),
+    OduObject("SERIAL_N", "Micro Serial Number", None, "text", diagnostic=True),
+    OduObject("SW_VERSN", "Software Version", None, "text", diagnostic=True),
+)
+
+#: Object sets per equipment category. Air handlers and package units are
+#: seeded with the furnace set: same board family, same namespace -- the
+#: not-found pruning keeps wrong guesses harmless.
+OBJECTS_BY_CATEGORY: dict[str, tuple[OduObject, ...]] = {
+    "odu": ODU_OBJECTS,
+    "furnace": FRN_OBJECTS,
+    "air_handler": FRN_OBJECTS,
+    "package_unit": FRN_OBJECTS,
+}
+
 #: Objects requested on every poll, in order.
 READ_KEYS: tuple[str, ...] = tuple(o.key for o in ODU_OBJECTS)
 
-OBJECTS_BY_KEY = {o.key: o for o in ODU_OBJECTS}
+OBJECTS_BY_KEY = {o.key: o for o in ODU_OBJECTS + FRN_OBJECTS}
 
 #: Active faults: ALARM_01..ALARM_20, stop at the first blank.
 ALARM_KEYS: tuple[str, ...] = tuple(f"ALARM_{i:02d}" for i in range(1, 21))

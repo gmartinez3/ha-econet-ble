@@ -95,6 +95,10 @@ async def async_setup_entry(
     hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
 ) -> None:
     coordinator: OduCoordinator = hass.data[DOMAIN][entry.entry_id]
+    # The mirrored-mode climate entity only makes sense for the heat pump:
+    # a furnace has no compressor mode vocabulary to mirror.
+    if coordinator.category != "odu":
+        return
     async_add_entities([OduClimate(coordinator, entry)])
 
 

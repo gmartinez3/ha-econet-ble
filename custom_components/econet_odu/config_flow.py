@@ -18,8 +18,8 @@ from .const import (
     DEFAULT_SCAN_INTERVAL,
     DOMAIN,
     MIN_SCAN_INTERVAL,
-    NAME_PREFIX,
 )
+from .protocol import classify
 
 
 class EconetOduConfigFlow(ConfigFlow, domain=DOMAIN):
@@ -31,6 +31,8 @@ class EconetOduConfigFlow(ConfigFlow, domain=DOMAIN):
         self._discovered: dict[str, str] = {}
         self._address: str | None = None
         self._name: str | None = None
+        self._category: str = "odu"
+        self._categories: dict[str, str] = {}
 
     async def async_step_bluetooth(
         self, discovery_info: BluetoothServiceInfoBleak
@@ -39,7 +41,9 @@ class EconetOduConfigFlow(ConfigFlow, domain=DOMAIN):
         await self.async_set_unique_id(discovery_info.address)
         self._abort_if_unique_id_configured()
         self._address = discovery_info.address
-        self._name = discovery_info.name or f"EcoNet ODU {discovery_info.address[-5:]}"
+        self._name = discovery_info.name or f"EcoNet {discovery_info.address[-5:]}"
+        info = classify(discovery_info.name)
+        self._category = info[0] if info else "odu"
         # Feeds flow_title in the discovery card.
         self.context["title_placeholders"] = {"name": self._name}
         return await self.async_step_confirm()
@@ -48,10 +52,11 @@ class EconetOduConfigFlow(ConfigFlow, domain=DOMAIN):
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         assert self._address is not None
-        name = self._name or f"EcoNet ODU {self._address[-5:]}"
+        name = self._name or f"EcoNet {self._address[-5:]}"
         if user_input is not None:
             return self.async_create_entry(
-                title=name, data={CONF_ADDRESS: self._address}
+                title=name,
+                data={CONF_ADDRESS: self._address, "category": self._category},
             )
         self._set_confirm_only()
         # title_placeholders only fills flow_title; a step description needs its
@@ -63,21 +68,27 @@ class EconetOduConfigFlow(ConfigFlow, domain=DOMAIN):
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Manual setup: list any ODU Home Assistant has recently heard."""
+        """Manual setup: list any EcoNet equipment Home Assistant has heard."""
         if user_input is not None:
             address = user_input[CONF_ADDRESS]
             await self.async_set_unique_id(address, raise_on_progress=False)
             self._abort_if_unique_id_configured()
             return self.async_create_entry(
-                title=f"EcoNet ODU {address[-5:]}", data={CONF_ADDRESS: address}
+                title=f"EcoNet {address[-5:]}",
+                data={
+                    CONF_ADDRESS: address,
+                    "category": self._categories.get(address, "odu"),
+                },
             )
 
         current = self._async_current_ids()
         for info in async_discovered_service_info(self.hass, connectable=True):
             if info.address in current:
                 continue
-            if (info.name or "").startswith(NAME_PREFIX):
+            classified = classify(info.name)
+            if classified is not None:
                 self._discovered[info.address] = f"{info.name} ({info.address})"
+                self._categories[info.address] = classified[0]
 
         if not self._discovered:
             return self.async_abort(reason="no_devices_found")

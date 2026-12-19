@@ -3,18 +3,18 @@
     "flow_title": "{name}",
     "step": {
       "confirm": {
-        "description": "Set up {name}?\n\nThe outdoor unit requires pairing; Home Assistant will bond automatically on the first read."
+        "description": "Set up {name}?\n\nEcoNet equipment requires pairing; Home Assistant will bond automatically on the first read."
       },
       "user": {
-        "description": "Pick the outdoor unit to add.",
+        "description": "Pick the EcoNet device to add.",
         "data": {
           "address": "Device"
         }
       }
     },
     "abort": {
-      "no_devices_found": "No EcoNet outdoor unit has advertised recently. These units advertise infrequently — wait a minute and retry, and make sure a Bluetooth adapter or an active bluetooth_proxy is in range.",
-      "already_configured": "This outdoor unit is already set up."
+      "no_devices_found": "No EcoNet equipment has advertised recently. Wait a minute and retry, and make sure a Bluetooth adapter or an active bluetooth_proxy is in range.",
+      "already_configured": "This device is already set up."
     }
   },
   "options": {

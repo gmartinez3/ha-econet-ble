@@ -21,7 +21,7 @@ from homeassistant.const import (
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from .const import DOMAIN, ODU_OBJECTS, OduObject
+from .const import DOMAIN, OduObject
 from .coordinator import OduCoordinator
 from .entity import OduBaseEntity
 
@@ -37,6 +37,11 @@ _UNITS = {
     "ΔF": (UnitOfTemperature.FAHRENHEIT, None),
     "%": (PERCENTAGE, None),
     "rpm": (REVOLUTIONS_PER_MINUTE, None),
+    "cfm": ("ft³/min", SensorDeviceClass.VOLUME_FLOW_RATE),
+    "inH2O": ("inH₂O", SensorDeviceClass.PRESSURE),
+    "W": ("W", SensorDeviceClass.POWER),
+    "ft³": ("ft³", None),
+    "BTU/h": ("BTU/h", None),
 }
 
 
@@ -45,7 +50,7 @@ async def async_setup_entry(
 ) -> None:
     coordinator: OduCoordinator = hass.data[DOMAIN][entry.entry_id]
     entities: list[SensorEntity] = [
-        OduSensor(coordinator, entry, obj) for obj in ODU_OBJECTS
+        OduSensor(coordinator, entry, obj) for obj in coordinator.objects
     ]
     entities.append(OduActiveAlarmsSensor(coordinator, entry))
     async_add_entities(entities)

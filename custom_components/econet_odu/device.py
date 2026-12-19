@@ -12,11 +12,14 @@ import logging
 from .const import ALARM_HISTORY_KEYS, ALARM_KEYS, COMMAND_TIMEOUT, READ_KEYS
 from .protocol import (
     CHUNK,
+    ERRORS,
+    ODU_ADDR,
     build_read,
     crc_ok,
     is_auth_error,
     parse_multi,
     parse_single,
+    scan_record_types,
     select_characteristics,
 )
 
@@ -35,13 +38,20 @@ class OduSession:
     replies are matched to requests purely by ordering.
     """
 
-    def __init__(self, client) -> None:
+    def __init__(self, client, dest: bytes = ODU_ADDR, keys=READ_KEYS) -> None:
         self._client = client
+        self._dest = dest
+        self._keys = tuple(keys)
         self._reply: asyncio.Future | None = None
         self._write_c = None
         self._notify_c = None
         self._use_response = False
         self.max_frame = 0
+        #: Per-key outcome of the most recent read: "ok", an error string from
+        #: protocol.ERRORS (e.g. "object not found"), or "no response". This
+        #: is the discovery signal for equipment whose object dictionary is
+        #: not yet documented.
+        self.key_status: dict[str, str] = {}
 
     def _on_notify(self, _sender, data: bytearray) -> None:
         if self._reply is not None and not self._reply.done():
@@ -71,7 +81,7 @@ class OduSession:
         self._reply = loop.create_future()
         try:
             await self._client.write_gatt_char(
-                self._write_c, build_read(names), response=self._use_response
+                self._write_c, build_read(names, self._dest), response=self._use_response
             )
         except Exception as exc:  # noqa: BLE001
             raise OduError(f"write failed: {exc}") from exc
@@ -93,7 +103,10 @@ class OduSession:
     async def read_one(self, name: str):
         frame = await self._exchange([name])
         if frame is None:
+            self.key_status[name] = "no response"
             return None
+        dtype = frame[14] if len(frame) > 14 else -1
+        self.key_status[name] = ERRORS.get(dtype, "ok")
         return parse_single(frame)[0]
 
     async def read_chunk(self, names: list[str]) -> list:
@@ -101,15 +114,21 @@ class OduSession:
             return [await self.read_one(names[0])]
         frame = await self._exchange(names)
         if frame is None:
+            for name in names:
+                self.key_status[name] = "no response"
             return [None] * len(names)
         values = parse_multi(frame)
         values += [None] * (len(names) - len(values))
+        dtypes = scan_record_types(frame)
+        dtypes += [-1] * (len(names) - len(dtypes))
+        for name, dtype in zip(names, dtypes):
+            self.key_status[name] = ERRORS.get(dtype, "ok")
         return values[: len(names)]
 
     async def read_status(self) -> dict:
         """Read every System Status object, chunked as the app chunks them."""
         out: dict = {}
-        remaining = list(READ_KEYS)
+        remaining = list(self._keys)
         while remaining:
             chunk = remaining[:CHUNK]
             for key, value in zip(chunk, await self.read_chunk(chunk)):

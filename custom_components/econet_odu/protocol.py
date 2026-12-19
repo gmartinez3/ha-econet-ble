@@ -20,6 +20,26 @@ APP_ADDR = bytes([0x80, 0x00, 0x03, 0x00])
 OP_READ = 0x1E
 PROP_SHORT = 0x01
 
+#: Advertised-name prefix -> (equipment category, board address).
+#: Board addresses per ODU_BLE_PROTOCOL.md §1 "Device identification".
+EQUIPMENT_TYPES: dict[str, tuple[str, bytes]] = {
+    "EcoNet-ODU": ("odu", bytes([0x80, 0x00, 0x04, 0x00])),
+    "EcoNet-AHU": ("air_handler", bytes([0x80, 0x00, 0x03, 0xC0])),
+    "EcoNet-FRN": ("furnace", bytes([0x80, 0x00, 0x01, 0xC0])),
+    "EcoNet-ULN": ("furnace", bytes([0x80, 0x00, 0x01, 0xC0])),
+    "EcoNet-PKG": ("package_unit", bytes([0x80, 0x00, 0x01, 0xC0])),
+}
+
+
+def classify(name: str | None) -> tuple[str, bytes] | None:
+    """Map an advertised BLE name to (equipment category, board address)."""
+    if not name:
+        return None
+    for prefix, info in EQUIPMENT_TYPES.items():
+        if name.startswith(prefix):
+            return info
+    return None
+
 IEEE, TEXT, ENUM_TEXT, ENUM_NUM, BYTE_STREAM = 0x80, 0x81, 0x82, 0x83, 0x84
 ERRORS = {0x01: "object not found", 0x02: "not writable", 0x04: "type conflict"}
 
@@ -90,6 +110,23 @@ def decode_record(rec: bytes):
     if dtype == BYTE_STREAM:
         return to_hex(rec[3:-1])
     return None
+
+
+def scan_record_types(frame: bytes) -> list[int]:
+    """dtype byte of each record in a class-02 response, positionally.
+
+    Diagnostic companion to parse_multi: lets callers distinguish
+    "object not found" (0x01) from a plain missing value, which is what
+    makes equipment object discovery possible -- the board is a yes/no
+    oracle for candidate object names.
+    """
+    out, i, end = [], 14, len(frame) - 3
+    while i <= end:
+        n = frame[i]
+        rec = frame[i + 1 : i + 1 + n]
+        out.append(rec[0] if rec else -1)
+        i += n + 1
+    return out
 
 
 def parse_multi(frame: bytes) -> list:
