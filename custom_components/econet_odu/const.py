@@ -96,6 +96,12 @@ INDOOR_KEYS: tuple[str, ...] = (
 #: candidates simply report unavailable -- probing is read-only and safe.
 FRN_OBJECTS: tuple[OduObject, ...] = (
     OduObject("HVACMODE", "Equipment Operating Status", None, "text"),
+    # Composite status block: the contractor app appears to read CFM/RPM/
+    # static/return-temp from this byte stream (same offsets esphome-econet
+    # documents on the RS485 bus) because the individual objects return
+    # UNSUPPORTED on legacy installs. Exposed raw while the BLE-side format
+    # is confirmed; offset parsing lands once verified.
+    OduObject("HWSTATUS", "Raw Status Block", None, "text", diagnostic=True),
     OduObject("F_ACTCFM", "Current CFM", "cfm", "int"),
     OduObject("F_CMDCFM", "Commanded CFM", "cfm", "int"),
     OduObject("F_ACTRPM", "Current Blower RPM", "rpm", "int"),

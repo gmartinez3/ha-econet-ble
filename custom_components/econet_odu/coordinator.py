@@ -40,7 +40,10 @@ def clean(key: str, value):
             return None
     if obj.kind == "text":
         text = str(value).strip()
-        return text or None
+        # HA state strings cap at 255 chars; long byte-stream hex (HWSTATUS)
+        # is diagnostic-only in the state -- the full value is logged once
+        # per boot in the discovery report.
+        return text[:250] or None
     return value
 
 
@@ -145,6 +148,12 @@ class OduCoordinator(DataUpdateCoordinator[dict]):
                 _LOGGER.warning(
                     "%s undecoded object %s raw frame: %s",
                     self.address, key, session.key_frame[key],
+                )
+            hwstatus = raw.get("HWSTATUS")
+            if hwstatus:
+                _LOGGER.warning(
+                    "%s HWSTATUS composite block: %s",
+                    self.address, hwstatus,
                 )
 
         values = {key: clean(key, value) for key, value in raw.items()}

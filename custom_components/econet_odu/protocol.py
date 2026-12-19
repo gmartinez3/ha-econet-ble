@@ -41,7 +41,17 @@ def classify(name: str | None) -> tuple[str, bytes] | None:
     return None
 
 IEEE, TEXT, ENUM_TEXT, ENUM_NUM, BYTE_STREAM = 0x80, 0x81, 0x82, 0x83, 0x84
-ERRORS = {0x01: "object not found", 0x02: "not writable", 0x04: "type conflict"}
+ERRORS = {
+    0x01: "object not found",
+    0x02: "not writable",
+    0x04: "type conflict",
+    # Not an error strictly speaking: the object exists in the namespace
+    # but this board, in its current configuration, refuses to serve it.
+    # Confirmed on AC-FRN1-F1-01-19 furnace firmware for F_ACTCFM & friends
+    # in legacy (non-communicating) installs; same sentinel esphome-econet
+    # documents over RS485.
+    0x15: "unsupported",
+}
 
 CHUNK = 2
 
