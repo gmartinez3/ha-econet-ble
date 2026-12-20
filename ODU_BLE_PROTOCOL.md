@@ -293,6 +293,16 @@ return error dtype `0x15` (`UNSUPPORTED`). The board still serves the full
 contractor app displays live CFM, RPM, return air temperature, and lifetime
 counters.
 
+Cross-transport validation (2026-12-20): the same refusal/serve split exists
+over RS485 — `HWSTATUS` answers direct read requests there in legacy mode
+while `F_ACTCFM` returns `UNSUPPORTED` in the same session, and the returned
+frame matches this layout with the 11-byte header restored. Lifetime counters
+read over both transports on the same day matched unit-for-unit, and live CFM
+readings agreed within 0.6% across the full staging range (identical at
+low fire and mid-ramp). In other words the composite block is the firmware's
+canonical telemetry channel on legacy installs regardless of transport — see
+esphome-econet discussion #746.
+
 The BLE `HWSTATUS` payload strips the 11-byte RS485 header documented by
 `esphome-econet`, so every field aligns cleanly via **`BLE[i] = RS485[i + 11]`**:
 
@@ -303,9 +313,9 @@ The BLE `HWSTATUS` payload strips the 11-byte RS485 header documented by
 | `2:3` | `13:14` | u16 BE | **Blower CFM** | Confirmed live (`0x050A` = 1290 CFM) |
 | `4:5` | `15:16` | u16 BE | **Static pressure** | `raw / 5280` inH₂O; `0xFFFF` = unpopulated (use `STATIC_P` instead) |
 | `6:7` | `17:18` | u16 BE | **Blower RPM** | Confirmed live (`0x0514` = 1300 RPM) |
-| `10` | `21` | u8 | Undocumented | Non-zero while idle post-run — **not** static pressure (candidate: timer/state) |
-| `15` | `26` | u8 | Heat stage | `0x01` heating, `0x00` idle |
-| `16..27` | `27..38` | u8[] | State flags | `16, 17, 21, 25` active (`0x01`) while heating |
+| `10` | `21` | u8 | Undocumented | Monotonic with fire intensity: `0x20` idle / `0x28` low fire / `0x38` high fire — **not** static pressure (candidate: state/intensity or timer byte) |
+| `15` | `26` | u8 | Low-fire indicator | `0x01` only during low fire; `0x00` in high fire and idle — not a stage number (re-decoded 2026-12-20) |
+| `16..27` | `27..38` | u8[] | State flags | `16, 17` (= x`27`, x`28`) assert during any firing (low and high); `21, 25` also seen active while heating |
 | `28:29` | `39:40` | u16 BE | Blower min CFM | Model config (e.g. 299 / 460 CFM) |
 | `30:31` | `41:42` | u16 BE | Blower max CFM | Model config (e.g. 1300 / 2000 CFM) |
 | `32` | `43` | u8 | Furnace stages | `0x02` on 2-stage furnaces |

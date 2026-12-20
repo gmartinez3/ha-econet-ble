@@ -16,14 +16,31 @@ integration speaks the same protocol, so the data the technician sees —
 refrigerant pressures, compressor speed, blower CFM/RPM, combustion state,
 static pressure, alarms — lands in Home Assistant as ordinary sensors.
 
-**It is especially valuable for legacy (non-communicating / 24V thermostat)
-installations.** On those, the RS485 bus broadcasts almost nothing and even
-direct datapoint reads are refused (esphome-econet
-[discussion #746](https://github.com/esphome-econet/esphome-econet/discussions/746))
-— but the BLE interface keeps serving telemetry, including the `HWSTATUS`
-composite block the contractor app itself reads. If your system uses a Nest,
-ecobee, Honeywell or any conventional thermostat, BLE is the *only* way to
-monitor this equipment.
+**It is a wireless option — valuable anywhere running a cable to the
+equipment is impractical or undesired.** Legacy (non-communicating / 24V
+thermostat) installations were originally thought to be nearly blind over
+RS485, but that turned out to be only half true: individual airflow datapoints
+*are* refused, yet the `HWSTATUS` composite block and `STATIC_P` answer
+direct read requests over RS485 in legacy mode — proven on live hardware and
+now a ~9-line yaml addition to esphome-econet
+([discussion #746](https://github.com/esphome-econet/esphome-econet/discussions/746)).
+So if you already have RS485 wiring in place, use esphome-econet — it's the
+more complete integration (and it can write, which this one deliberately
+never does). This project is for everyone else: no cable, no RS485 adapter,
+no opening the furnace cabinet — just an ESPHome bluetooth_proxy within
+radio range, speaking the same protocol the Rheem contractor app uses.
+
+### Choosing between BLE and RS485
+
+| | **ha-econet-ble** (this project) | **esphome-econet** (RS485) |
+|---|---|---|
+| Wiring | none — radio range only | RJ11/RS485 cable into the equipment |
+| Hardware | any ESPHome bluetooth_proxy | ESP32 + RS485 adapter (~$20) |
+| Communicating installs | full telemetry | full telemetry **+ control** (setpoints, modes) |
+| Legacy (24V thermostat) installs | full telemetry via composite block | full telemetry via composite block — verified 2026-12-20, see #746 |
+| Writes to equipment | never (read-only by design) | supported |
+| Water heaters | unknown/experimental | mature — the project's home turf |
+| Concurrency | one BLE connection at a time; app and integration take turns | bus multi-drop, always on |
 
 ## Equipment support
 
@@ -54,14 +71,16 @@ header — every documented field maps exactly as `BLE[i] = RS485[i + 11]`:
 | bytes (BLE) | meaning | confidence |
 |---|---|---|
 | 2–3 | blower CFM (u16 BE) | confirmed — live values match contractor-app readings |
-| 4–5 | static pressure (raw/5280 inH₂O) | confirmed offset; `0xFFFF` unpopulated on AC-FRN1-F1-01-19 — use `STATIC_P` |
+| 4–5 | static pressure (raw/5280 inH₂O) | confirmed offset; `0xFFFF` on AC-FRN1-F1-01-19 — never populates, even mid-run. Use `STATIC_P` instead (verified fan-law-consistent over RS485; BLE-side scaling under investigation) |
 | 6–7 | blower RPM (u16 BE) | confirmed |
-| 15 | heat stage (01 heating / 00 idle) | confirmed |
+| 15 | low-fire indicator (01 low fire / 00 high fire or idle) | confirmed — re-decoded 2026-12-20: not a stage number, asserts *only* in low fire; bytes 16–17 assert during any firing |
 | 39–40 | return air temp (i16 BE, 0.1 °F) | confirmed — validated against zone thermostat |
 | 99–127 | lifetime counters: low/high heat + blower cycles & hours (u24 BE), powered days (u16 BE) | confirmed — overnight increment deltas |
 
 Byte 10 is **not** static pressure despite plausible-looking values while
-running — it stays non-zero when the blower is idle. Full byte map:
+running — it stays non-zero when the blower is idle, and it is monotonic with
+fire intensity (`0x20` idle / `0x28` low fire / `0x38` high fire) — likely a
+state/intensity byte. Full byte map:
 [ODU_BLE_PROTOCOL.md](./ODU_BLE_PROTOCOL.md) §7.
 
 ## Requirements
