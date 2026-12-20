@@ -2,19 +2,33 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from datetime import timedelta
 
+from bleak.exc import BleakError
 from bleak_retry_connector import BleakClientWithServiceCache, establish_connection
 from homeassistant.components import bluetooth
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
-from .const import DOMAIN, INDOOR_KEYS, OBJECTS_BY_CATEGORY, OBJECTS_BY_KEY
+from .const import (
+    DOMAIN,
+    INDOOR_KEYS,
+    INITIAL_CONNECT_ATTEMPTS,
+    OBJECTS_BY_CATEGORY,
+    OBJECTS_BY_KEY,
+    POLL_CONNECT_ATTEMPTS,
+)
 from .device import OduError, OduSession
 from .protocol import EQUIPMENT_TYPES, ODU_ADDR
 
 _LOGGER = logging.getLogger(__name__)
+
+
+def _get_ble_lock(hass: HomeAssistant) -> asyncio.Lock:
+    """Return the per-HomeAssistant lock serializing EcoNet BLE connections."""
+    return hass.data.setdefault(f"{DOMAIN}_ble_lock", asyncio.Lock())
 
 
 def clean(key: str, value):
@@ -95,35 +109,54 @@ class OduCoordinator(DataUpdateCoordinator[dict]):
         self._discovery_reported = False
 
     async def _async_update_data(self) -> dict:
-        # HA keeps a live advertisement registry across every adapter and proxy,
-        # so this resolves immediately -- no discovery wait.
-        device = bluetooth.async_ble_device_from_address(
-            self.hass, self.address, connectable=True
-        )
-        if device is None:
-            raise UpdateFailed(f"{self.address} is not currently reachable")
+        # Serialize EcoNet BLE polls per HA instance so multiple configured
+        # units do not contend for ESPHome Bluetooth proxy connection slots at
+        # startup or during overlapping periodic refreshes.
+        async with _get_ble_lock(self.hass):
+            # HA keeps a live advertisement registry across every adapter and
+            # proxy, so this resolves immediately -- no discovery wait.
+            device = bluetooth.async_ble_device_from_address(
+                self.hass, self.address, connectable=True
+            )
+            if device is None:
+                raise UpdateFailed(
+                    f"Waiting for Bluetooth proxy / advertisement for {self.address}"
+                )
 
-        # The BLEDevice carries its source scanner in .details, so this routes
-        # over a proxy or a local adapter transparently.
-        client = await establish_connection(
-            BleakClientWithServiceCache,
-            device,
-            self.address,
-            max_attempts=2,
-        )
-        try:
-            session = OduSession(client, self._dest, self._read_keys)
-            await session.start()
-            raw = await session.read_status()
-            active = await session.read_active_alarms()
-            history = await session.read_alarm_history() if self._history else []
-        except OduError as exc:
-            raise UpdateFailed(str(exc)) from exc
-        finally:
+            max_attempts = (
+                INITIAL_CONNECT_ATTEMPTS
+                if self.data is None
+                else POLL_CONNECT_ATTEMPTS
+            )
+
+            # The BLEDevice carries its source scanner in .details, so this
+            # routes over a proxy or a local adapter transparently.
             try:
-                await client.disconnect()
-            except Exception:  # noqa: BLE001 - teardown is best effort
-                _LOGGER.debug("disconnect failed", exc_info=True)
+                client = await establish_connection(
+                    BleakClientWithServiceCache,
+                    device,
+                    self.address,
+                    max_attempts=max_attempts,
+                    use_services_cache=True,
+                )
+            except (BleakError, TimeoutError, OSError) as exc:
+                raise UpdateFailed(
+                    f"Failed to connect to {self.address}: {exc}"
+                ) from exc
+
+            try:
+                session = OduSession(client, self._dest, self._read_keys)
+                await session.start()
+                raw = await session.read_status()
+                active = await session.read_active_alarms()
+                history = await session.read_alarm_history() if self._history else []
+            except (OduError, BleakError, TimeoutError, OSError) as exc:
+                raise UpdateFailed(str(exc)) from exc
+            finally:
+                try:
+                    await client.disconnect()
+                except Exception:  # noqa: BLE001 - teardown is best effort
+                    _LOGGER.debug("disconnect failed", exc_info=True)
 
         if not self._discovery_reported:
             self._discovery_reported = True

@@ -16,6 +16,11 @@ MIN_SCAN_INTERVAL = 30
 #: Per-command timeout
 COMMAND_TIMEOUT = 5.0
 
+#: Connection retry budgets for bleak-retry-connector. Initial setup gets an
+#: extra attempt to ride out ESPHome Bluetooth proxy startup contention.
+INITIAL_CONNECT_ATTEMPTS = 3
+POLL_CONNECT_ATTEMPTS = 2
+
 
 @dataclass(frozen=True)
 class OduObject:
