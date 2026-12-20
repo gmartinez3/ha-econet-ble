@@ -1,5 +1,5 @@
 {
-  "domain": "econet_odu",
+  "domain": "econet_ble",
   "name": "EcoNet BLE HVAC",
   "version": "0.1.0",
   "documentation": "https://github.com/gmartinez3/ha-econet-ble",

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-DOMAIN = "econet_odu"
+DOMAIN = "econet_ble"
 
 CONF_ADDRESS = "address"
 CONF_SCAN_INTERVAL_SECONDS = "scan_interval_seconds"

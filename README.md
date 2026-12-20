@@ -71,7 +71,7 @@ running-vs-idle analysis:
 
 ## Installation
 
-1. Copy [`custom_components/econet_odu`](./custom_components/econet_odu) into
+1. Copy [`custom_components/econet_ble`](./custom_components/econet_ble) into
    your Home Assistant `config/custom_components/` directory.
 2. Restart Home Assistant.
 3. Each `EcoNet-*` device appears under Settings → Devices & Services as a
@@ -83,8 +83,6 @@ running-vs-idle analysis:
 > (or nRF Connect) is connected to a unit, polling pauses — it resumes
 > automatically when the app disconnects.
 
-The integration domain remains `econet_odu` for continuity with the upstream
-codebase this forked from; renaming is planned as a breaking-change release.
 
 ## Entities
 
