@@ -21,6 +21,10 @@ COMMAND_TIMEOUT = 5.0
 INITIAL_CONNECT_ATTEMPTS = 3
 POLL_CONNECT_ATTEMPTS = 2
 
+#: Slow refresh cadence (seconds) for ALARMH01..ALARMH25 history when no active
+#: fault change has triggered an immediate re-read.
+HISTORY_REFRESH_INTERVAL = 3600
+
 
 @dataclass(frozen=True)
 class OduObject:

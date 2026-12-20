@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from datetime import timedelta
 
 from bleak.exc import BleakError
@@ -14,6 +15,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 
 from .const import (
     DOMAIN,
+    HISTORY_REFRESH_INTERVAL,
     INDOOR_KEYS,
     INITIAL_CONNECT_ATTEMPTS,
     OBJECTS_BY_CATEGORY,
@@ -88,7 +90,7 @@ class OduCoordinator(DataUpdateCoordinator[dict]):
         hass: HomeAssistant,
         address: str,
         interval: int,
-        history: bool = False,
+        history: bool = True,
         category: str = "odu",
     ) -> None:
         super().__init__(
@@ -107,6 +109,23 @@ class OduCoordinator(DataUpdateCoordinator[dict]):
             ODU_ADDR,
         )
         self._discovery_reported = False
+        self._alarm_history: list[str] | None = None
+        self._alarm_history_at: float = 0.0
+        self._last_active_alarms: list[str] | None = None
+        self._last_alarm_count: int | None = None
+
+    def _should_refresh_history(
+        self, active: list[str], alarm_count: int | None, now: float
+    ) -> bool:
+        if not self._history:
+            return False
+        if self._alarm_history is None:
+            return True
+        if active != self._last_active_alarms:
+            return True
+        if alarm_count is not None and alarm_count != self._last_alarm_count:
+            return True
+        return (now - self._alarm_history_at) >= HISTORY_REFRESH_INTERVAL
 
     async def _async_update_data(self) -> dict:
         # Serialize EcoNet BLE polls per HA instance so multiple configured
@@ -149,7 +168,19 @@ class OduCoordinator(DataUpdateCoordinator[dict]):
                 await session.start()
                 raw = await session.read_status()
                 active = await session.read_active_alarms()
-                history = await session.read_alarm_history() if self._history else []
+                alarm_count = clean("ALARMS", raw.get("ALARMS"))
+                now = time.monotonic()
+                history_refreshed = self._should_refresh_history(
+                    active, alarm_count, now
+                )
+                if history_refreshed:
+                    history = await session.read_alarm_history()
+                else:
+                    history = (
+                        list(self._alarm_history)
+                        if self._alarm_history is not None
+                        else []
+                    )
             except (OduError, BleakError, TimeoutError, OSError) as exc:
                 raise UpdateFailed(str(exc)) from exc
             finally:
@@ -199,10 +230,17 @@ class OduCoordinator(DataUpdateCoordinator[dict]):
         if not any(v is not None for v in values.values()):
             raise UpdateFailed("connected but no object returned a value")
 
+        if history_refreshed:
+            self._alarm_history = list(history)
+            self._alarm_history_at = now
+        self._last_active_alarms = list(active)
+        if alarm_count is not None:
+            self._last_alarm_count = alarm_count
+
         return {
             "values": values,
             "active_alarms": active,
-            "alarm_history": history,
+            "alarm_history": list(history),
             "max_frame": session.max_frame,
         }
 

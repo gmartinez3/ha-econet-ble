@@ -53,6 +53,7 @@ async def async_setup_entry(
         OduSensor(coordinator, entry, obj) for obj in coordinator.objects
     ]
     entities.append(OduActiveAlarmsSensor(coordinator, entry))
+    entities.append(OduAlarmHistorySensor(coordinator, entry))
     async_add_entities(entities)
 
 
@@ -113,4 +114,33 @@ class OduActiveAlarmsSensor(OduBaseEntity, SensorEntity):
         return {
             "faults": self.coordinator.data["active_alarms"],
             "history": self.coordinator.data["alarm_history"],
+        }
+
+
+class OduAlarmHistorySensor(OduBaseEntity, SensorEntity):
+    """Number of recorded historical faults, with ALARMH01-25 text as attributes."""
+
+    _attr_name = "Alarm History"
+    _attr_icon = "mdi:history"
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_state_class = SensorStateClass.MEASUREMENT
+
+    def __init__(self, coordinator: OduCoordinator, entry: ConfigEntry) -> None:
+        super().__init__(coordinator, entry)
+        self._attr_unique_id = f"{coordinator.address}_alarm_history"
+
+    @property
+    def native_value(self) -> int | None:
+        if not self.coordinator.data:
+            return None
+        return len(self.coordinator.data["alarm_history"])
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        if not self.coordinator.data:
+            return {}
+        history = self.coordinator.data["alarm_history"]
+        return {
+            "history": history,
+            "latest": history[0] if history else None,
         }

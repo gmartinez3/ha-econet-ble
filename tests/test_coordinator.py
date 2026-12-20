@@ -1,4 +1,4 @@
-"""Unit tests for OduCoordinator startup resilience (Issue #6)."""
+"""Unit tests for OduCoordinator startup resilience (#6) and alarm history caching (#4)."""
 
 from __future__ import annotations
 
@@ -19,6 +19,7 @@ from homeassistant.helpers.update_coordinator import UpdateFailed
 from custom_components.econet_ble import async_unload_entry
 from custom_components.econet_ble.const import (
     DOMAIN,
+    HISTORY_REFRESH_INTERVAL,
     INITIAL_CONNECT_ATTEMPTS,
     POLL_CONNECT_ATTEMPTS,
 )
@@ -215,6 +216,240 @@ class TestStartupResilience(unittest.IsolatedAsyncioTestCase):
         entry = ConfigEntry(entry_id="missing_domain_entry")
         self.assertNotIn(DOMAIN, hass.data)
         self.assertTrue(await async_unload_entry(hass, entry))
+
+
+class TestAlarmHistoryCaching(unittest.IsolatedAsyncioTestCase):
+    async def test_fetched_once_then_cached_on_steady_state_polls(self) -> None:
+        hass = HomeAssistant()
+        coord = OduCoordinator(hass, "AA:BB:CC:DD:EE:20", 60)
+        history_calls = 0
+
+        class _CountingSession(_FakeSession):
+            async def read_alarm_history(self) -> list[str]:
+                nonlocal history_calls
+                history_calls += 1
+                return ["A042_O Low Pressure", "A011_O High Discharge"]
+
+        with (
+            patch(
+                "custom_components.econet_ble.coordinator.bluetooth.async_ble_device_from_address",
+                return_value=object(),
+            ),
+            patch(
+                "custom_components.econet_ble.coordinator.establish_connection",
+                new=AsyncMock(side_effect=lambda *a, **kw: _FakeClient()),
+            ),
+            patch(
+                "custom_components.econet_ble.coordinator.OduSession",
+                side_effect=lambda c, d, k: _CountingSession(c, d, k),
+            ),
+            patch(
+                "custom_components.econet_ble.coordinator.time.monotonic",
+                side_effect=[100.0, 160.0, 220.0],
+            ),
+        ):
+            await coord.async_config_entry_first_refresh()
+            await coord.async_refresh()
+            await coord.async_refresh()
+
+        self.assertEqual(history_calls, 1)
+        self.assertEqual(
+            coord.data["alarm_history"],
+            ["A042_O Low Pressure", "A011_O High Discharge"],
+        )
+
+    async def test_empty_history_is_also_cached(self) -> None:
+        hass = HomeAssistant()
+        coord = OduCoordinator(hass, "AA:BB:CC:DD:EE:21", 60)
+        history_calls = 0
+
+        class _EmptyHistorySession(_FakeSession):
+            async def read_alarm_history(self) -> list[str]:
+                nonlocal history_calls
+                history_calls += 1
+                return []
+
+        with (
+            patch(
+                "custom_components.econet_ble.coordinator.bluetooth.async_ble_device_from_address",
+                return_value=object(),
+            ),
+            patch(
+                "custom_components.econet_ble.coordinator.establish_connection",
+                new=AsyncMock(side_effect=lambda *a, **kw: _FakeClient()),
+            ),
+            patch(
+                "custom_components.econet_ble.coordinator.OduSession",
+                side_effect=lambda c, d, k: _EmptyHistorySession(c, d, k),
+            ),
+            patch(
+                "custom_components.econet_ble.coordinator.time.monotonic",
+                side_effect=[100.0, 160.0],
+            ),
+        ):
+            await coord.async_config_entry_first_refresh()
+            await coord.async_refresh()
+
+        self.assertEqual(history_calls, 1)
+        self.assertEqual(coord.data["alarm_history"], [])
+
+    async def test_refetched_when_active_alarms_change(self) -> None:
+        hass = HomeAssistant()
+        coord = OduCoordinator(hass, "AA:BB:CC:DD:EE:22", 60)
+        history_calls = 0
+        polls = [
+            ([], ["A010 Old Fault"]),
+            (["A099 New Fault"], ["A099 New Fault", "A010 Old Fault"]),
+            (["A099 New Fault"], ["A099 New Fault", "A010 Old Fault"]),
+        ]
+        poll_idx = 0
+
+        class _ChangingSession(_FakeSession):
+            async def read_active_alarms(self) -> list[str]:
+                return list(polls[poll_idx][0])
+
+            async def read_alarm_history(self) -> list[str]:
+                nonlocal history_calls
+                history_calls += 1
+                return list(polls[poll_idx][1])
+
+        with (
+            patch(
+                "custom_components.econet_ble.coordinator.bluetooth.async_ble_device_from_address",
+                return_value=object(),
+            ),
+            patch(
+                "custom_components.econet_ble.coordinator.establish_connection",
+                new=AsyncMock(side_effect=lambda *a, **kw: _FakeClient()),
+            ),
+            patch(
+                "custom_components.econet_ble.coordinator.OduSession",
+                side_effect=lambda c, d, k: _ChangingSession(c, d, k),
+            ),
+            patch(
+                "custom_components.econet_ble.coordinator.time.monotonic",
+                side_effect=[100.0, 160.0, 220.0],
+            ),
+        ):
+            await coord.async_config_entry_first_refresh()
+            poll_idx = 1
+            await coord.async_refresh()
+            poll_idx = 2
+            await coord.async_refresh()
+
+        self.assertEqual(history_calls, 2)
+        self.assertEqual(coord.data["alarm_history"][0], "A099 New Fault")
+
+    async def test_refetched_when_alarms_count_changes(self) -> None:
+        hass = HomeAssistant()
+        coord = OduCoordinator(hass, "AA:BB:CC:DD:EE:23", 60, category="furnace")
+        history_calls = 0
+        counts = [0, 1]
+        idx = 0
+
+        class _CountSession(_FakeSession):
+            async def read_status(self) -> dict:
+                return {"HVACMODE": "IDLE", "ALARMS": counts[idx]}
+
+            async def read_alarm_history(self) -> list[str]:
+                nonlocal history_calls
+                history_calls += 1
+                return [f"fault_{idx}"]
+
+        with (
+            patch(
+                "custom_components.econet_ble.coordinator.bluetooth.async_ble_device_from_address",
+                return_value=object(),
+            ),
+            patch(
+                "custom_components.econet_ble.coordinator.establish_connection",
+                new=AsyncMock(side_effect=lambda *a, **kw: _FakeClient()),
+            ),
+            patch(
+                "custom_components.econet_ble.coordinator.OduSession",
+                side_effect=lambda c, d, k: _CountSession(c, d, k),
+            ),
+            patch(
+                "custom_components.econet_ble.coordinator.time.monotonic",
+                side_effect=[100.0, 160.0],
+            ),
+        ):
+            await coord.async_config_entry_first_refresh()
+            idx = 1
+            await coord.async_refresh()
+
+        self.assertEqual(history_calls, 2)
+        self.assertEqual(coord.data["alarm_history"], ["fault_1"])
+
+    async def test_refetched_after_history_refresh_interval(self) -> None:
+        hass = HomeAssistant()
+        coord = OduCoordinator(hass, "AA:BB:CC:DD:EE:24", 60)
+        history_calls = 0
+
+        class _TimedSession(_FakeSession):
+            async def read_alarm_history(self) -> list[str]:
+                nonlocal history_calls
+                history_calls += 1
+                return [f"poll_{history_calls}"]
+
+        with (
+            patch(
+                "custom_components.econet_ble.coordinator.bluetooth.async_ble_device_from_address",
+                return_value=object(),
+            ),
+            patch(
+                "custom_components.econet_ble.coordinator.establish_connection",
+                new=AsyncMock(side_effect=lambda *a, **kw: _FakeClient()),
+            ),
+            patch(
+                "custom_components.econet_ble.coordinator.OduSession",
+                side_effect=lambda c, d, k: _TimedSession(c, d, k),
+            ),
+            patch(
+                "custom_components.econet_ble.coordinator.time.monotonic",
+                side_effect=[
+                    100.0,
+                    100.0 + HISTORY_REFRESH_INTERVAL - 1,
+                    100.0 + HISTORY_REFRESH_INTERVAL,
+                ],
+            ),
+        ):
+            await coord.async_config_entry_first_refresh()
+            await coord.async_refresh()
+            self.assertEqual(history_calls, 1)
+            await coord.async_refresh()
+            self.assertEqual(history_calls, 2)
+            self.assertEqual(coord.data["alarm_history"], ["poll_2"])
+
+    async def test_history_disabled_never_reads_alarm_history(self) -> None:
+        hass = HomeAssistant()
+        coord = OduCoordinator(hass, "AA:BB:CC:DD:EE:25", 60, history=False)
+        history_calls = 0
+
+        class _NoHistorySession(_FakeSession):
+            async def read_alarm_history(self) -> list[str]:
+                nonlocal history_calls
+                history_calls += 1
+                return ["should_not_be_read"]
+
+        with (
+            patch(
+                "custom_components.econet_ble.coordinator.bluetooth.async_ble_device_from_address",
+                return_value=object(),
+            ),
+            patch(
+                "custom_components.econet_ble.coordinator.establish_connection",
+                new=AsyncMock(side_effect=lambda *a, **kw: _FakeClient()),
+            ),
+            patch(
+                "custom_components.econet_ble.coordinator.OduSession",
+                side_effect=lambda c, d, k: _NoHistorySession(c, d, k),
+            ),
+        ):
+            await coord.async_config_entry_first_refresh()
+
+        self.assertEqual(history_calls, 0)
+        self.assertEqual(coord.data["alarm_history"], [])
 
 
 if __name__ == "__main__":
