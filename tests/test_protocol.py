@@ -43,8 +43,24 @@ class TestProtocol(unittest.TestCase):
         self.assertEqual(protocol.classify("EcoNet-ULN-9999")[0], "furnace")
         self.assertEqual(protocol.classify("EcoNet-AHU-0001")[0], "air_handler")
         self.assertEqual(protocol.classify("EcoNet-PKG-0002")[0], "package_unit")
+        for prefix in ("EcoNet-MWH-A1B2", "EcoNet-HWH-C3D4"):
+            category, dest = protocol.classify(prefix)
+            self.assertEqual(category, "water_heater")
+            self.assertEqual(dest, bytes([0x80, 0x00, 0x20, 0x80]))
         self.assertIsNone(protocol.classify("OtherDevice"))
         self.assertIsNone(protocol.classify(None))
+
+    def test_water_heater_objects_seeded(self) -> None:
+        from custom_components.econet_ble.const import (
+            OBJECTS_BY_CATEGORY,
+            OBJECTS_BY_KEY,
+        )
+
+        self.assertIn("water_heater", OBJECTS_BY_CATEGORY)
+        keys = {o.key for o in OBJECTS_BY_CATEGORY["water_heater"]}
+        for key in ("WHTRMODE", "UPHTRTMP", "LOHTRTMP", "POWRWATT", "HOTWATER", "ALARMS"):
+            self.assertIn(key, keys)
+        self.assertIn("UPHTRTMP", OBJECTS_BY_KEY)
 
     def test_decode_record_types(self) -> None:
         ieee_rec = bytes([protocol.IEEE, 0, 0]) + struct.pack(">f", 72.5)

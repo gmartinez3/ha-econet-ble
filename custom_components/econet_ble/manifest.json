@@ -33,6 +33,14 @@
     {
       "local_name": "EcoNet-PKG*",
       "connectable": true
+    },
+    {
+      "local_name": "EcoNet-MWH*",
+      "connectable": true
+    },
+    {
+      "local_name": "EcoNet-HWH*",
+      "connectable": true
     }
   ]
 }

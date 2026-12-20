@@ -157,6 +157,49 @@ FRN_OBJECTS: tuple[OduObject, ...] = (
     OduObject("SW_VERSN", "Software Version", None, "text", diagnostic=True),
 )
 
+#: Water-heater object candidates, seeded from the EcoNet datapoint namespace
+#: documented by esphome-econet for heat pump / electric tank water heaters
+#: (econet_heatpump_water_heater.yaml). EXPERIMENTAL: the EcoNet-MWH/HWH BLE
+#: prefixes and board address come from nijave/econet-ble's app-decompile
+#: notes and no water heater has been validated on hardware yet. Wrong guesses
+#: prune themselves via the not-found oracle; the startup discovery report
+#: tells owners exactly what their board serves.
+WH_OBJECTS: tuple[OduObject, ...] = (
+    OduObject("HVACMODE", "Equipment Operating Status", None, "text"),
+    OduObject("WHTRMODE", "Mode", None, "text"),
+    OduObject("HEATCTRL", "Heating Element State", None, "text"),
+    OduObject("UPHTRTMP", "Upper Tank Temp", "°F", "float", _TEMP_SENTINEL),
+    OduObject("LOHTRTMP", "Lower Tank Temp", "°F", "float", _TEMP_SENTINEL),
+    OduObject("WHSETPNT", "Setpoint", "°F", "float", _TEMP_SENTINEL),
+    OduObject("HOTWATER", "Hot Water", "%", "float"),
+    OduObject("POWRWATT", "Power", "W", "float"),
+    OduObject("COMP_RLY", "Compressor", None, "text"),
+    OduObject("FAN_CTRL", "Fan Speed", None, "text"),
+    OduObject("AMBIENTT", "Ambient Temperature", "°F", "float", _TEMP_SENTINEL),
+    OduObject("EVAPTEMP", "Evaporator Temperature", "°F", "float", _TEMP_SENTINEL, diagnostic=True),
+    OduObject("SUCTIONT", "Suction Temperature", "°F", "float", _TEMP_SENTINEL, diagnostic=True),
+    OduObject("DISCTEMP", "Discharge Temperature", "°F", "float", _TEMP_SENTINEL, diagnostic=True),
+    OduObject("EXACTUAL", "Expansion Valve Position", "%", "float", diagnostic=True),
+    # Same object name as the ODU's EXV superheat -- identical kind/unit, so
+    # the OBJECTS_BY_KEY collision is harmless.
+    OduObject("EXVSUPER", "EXV Superheat", "ΔF", "float", diagnostic=True),
+    OduObject("TOTALKWH", "Energy", "kWh", "float", diagnostic=True),
+    OduObject("I_RMSVAL", "AC Current RMS", "A", "float"),
+    OduObject("HRS_COMP", "Compressor Runtime", "h", "float", diagnostic=True),
+    OduObject("HRSLOHTR", "Lower Element Runtime", "h", "float", diagnostic=True),
+    OduObject("HRSUPHTR", "Upper Element Runtime", "h", "float", diagnostic=True),
+    OduObject("HRSLOFAN", "Fan Low Speed Runtime", "h", "float", diagnostic=True),
+    OduObject("HRSHIFAN", "Fan High Speed Runtime", "h", "float", diagnostic=True),
+    OduObject("UNITTYPE", "Unit Type", None, "text", diagnostic=True),
+    OduObject("PRODMODN", "Model Number", None, "text", diagnostic=True),
+    OduObject("PRODSERN", "Serial Number", None, "text", diagnostic=True),
+    OduObject("CTA_MODE", "CTA-2045 Mode", None, "text", diagnostic=True),
+    OduObject("CTA_STAT", "CTA-2045 Status", None, "text", diagnostic=True),
+    OduObject("ALARMS", "Active Alarm Count", None, "int"),
+    OduObject("SERIAL_N", "Micro Serial Number", None, "text", diagnostic=True),
+    OduObject("SW_VERSN", "Software Version", None, "text", diagnostic=True),
+)
+
 #: Object sets per equipment category. Air handlers and package units are
 #: seeded with the furnace set: same board family, same namespace -- the
 #: not-found pruning keeps wrong guesses harmless.
@@ -165,12 +208,13 @@ OBJECTS_BY_CATEGORY: dict[str, tuple[OduObject, ...]] = {
     "furnace": FRN_OBJECTS,
     "air_handler": FRN_OBJECTS,
     "package_unit": FRN_OBJECTS,
+    "water_heater": WH_OBJECTS,
 }
 
 #: Objects requested on every poll, in order.
 READ_KEYS: tuple[str, ...] = tuple(o.key for o in ODU_OBJECTS)
 
-OBJECTS_BY_KEY = {o.key: o for o in ODU_OBJECTS + FRN_OBJECTS}
+OBJECTS_BY_KEY = {o.key: o for o in ODU_OBJECTS + FRN_OBJECTS + WH_OBJECTS}
 
 #: Active faults: ALARM_01..ALARM_20, stop at the first blank.
 ALARM_KEYS: tuple[str, ...] = tuple(f"ALARM_{i:02d}" for i in range(1, 21))

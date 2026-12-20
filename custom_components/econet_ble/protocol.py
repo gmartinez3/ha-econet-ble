@@ -22,12 +22,17 @@ PROP_SHORT = 0x01
 
 #: Advertised-name prefix -> (equipment category, board address).
 #: Board addresses per ODU_BLE_PROTOCOL.md §1 "Device identification".
+#: The MWH/HWH water-heater prefixes and their board address come from
+#: nijave/econet-ble's BLE.md (reverse-engineered from the decompiled Rheem
+#: Contractor Android app) -- experimental, not yet validated on hardware.
 EQUIPMENT_TYPES: dict[str, tuple[str, bytes]] = {
     "EcoNet-ODU": ("odu", bytes([0x80, 0x00, 0x04, 0x00])),
     "EcoNet-AHU": ("air_handler", bytes([0x80, 0x00, 0x03, 0xC0])),
     "EcoNet-FRN": ("furnace", bytes([0x80, 0x00, 0x01, 0xC0])),
     "EcoNet-ULN": ("furnace", bytes([0x80, 0x00, 0x01, 0xC0])),
     "EcoNet-PKG": ("package_unit", bytes([0x80, 0x00, 0x01, 0xC0])),
+    "EcoNet-MWH": ("water_heater", bytes([0x80, 0x00, 0x20, 0x80])),
+    "EcoNet-HWH": ("water_heater", bytes([0x80, 0x00, 0x20, 0x80])),
 }
 
 

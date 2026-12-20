@@ -14,6 +14,7 @@ from homeassistant.const import (
     EntityCategory,
     UnitOfElectricCurrent,
     UnitOfElectricPotential,
+    UnitOfEnergy,
     UnitOfPressure,
     UnitOfTemperature,
     UnitOfTime,
@@ -42,6 +43,7 @@ _UNITS = {
     "cfm": ("ft³/min", SensorDeviceClass.VOLUME_FLOW_RATE),
     "inH2O": ("inH₂O", SensorDeviceClass.PRESSURE),
     "W": ("W", SensorDeviceClass.POWER),
+    "kWh": (UnitOfEnergy.KILO_WATT_HOUR, SensorDeviceClass.ENERGY),
     "ft³": ("ft³", None),
     "BTU/h": ("BTU/h", None),
 }

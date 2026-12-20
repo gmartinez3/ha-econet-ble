@@ -27,13 +27,16 @@ monitor this equipment.
 
 ## Equipment support
 
+## Supported equipment
+
 | Equipment | Advertised name | Status |
 |---|---|---|
-| Heat pump / condensing unit | `EcoNet-ODU*` | ✅ Full object set — refrigerant pressures/temps, superheat/subcooling, compressor/inverter detail, power, alarms |
-| Gas furnace | `EcoNet-FRN*` | ✅ Combustion state (flame/inducer/gas valve incl. staging), blower CFM/RPM (via composite decode), alarms, identity |
-| Ultra-low-NOx furnace | `EcoNet-ULN*` | 🔬 Same board family as FRN — should work, untested |
-| Air handler | `EcoNet-AHU*` | 🔬 Untested — object dictionary seeded, discovery oracle reports what your board serves |
-| Package unit | `EcoNet-PKG*` | 🔬 Untested — same as above |
+| Heat pump / condensing unit | `EcoNet-ODU*` | ✅ Validated — full refrigerant telemetry, compressor/inverter detail, power, alarms |
+| Gas furnace | `EcoNet-FRN*` | ✅ Validated — combustion state (flame/inducer/gas valve incl. staging), blower CFM/RPM/return air temp, lifetime counters, alarms |
+| Ultra-low-NOx furnace | `EcoNet-ULN*` | 🔬 Experimental — same board family as FRN, untested |
+| Air handler | `EcoNet-AHU*` | 🔬 Experimental — untested, object dictionary seeded |
+| Package unit | `EcoNet-PKG*` | 🔬 Experimental — untested, object dictionary seeded |
+| Heat pump / electric water heater | `EcoNet-MWH*`, `EcoNet-HWH*` | ❓ Unknown — matchers and object dictionary seeded from documented EcoNet water-heater datapoints; **no hardware validation yet**. If your water heater advertises, the discovery report will tell us what it serves — please open an issue with the log line |
 
 Validated on: RD16-series heat pump + two R962V-class furnaces
 (`AC-FRN1-F1-01-19` firmware), all legacy-wired. The discovery instrumentation
@@ -43,16 +46,23 @@ firmware serves — see the log line `object discovery report` after startup.
 ### The legacy-install detail (furnaces)
 
 On legacy installs the furnace refuses individual airflow objects
-(`F_ACTCFM` etc.) with the `0x15` UNSUPPORTED sentinel — but serves the 128-byte
-`HWSTATUS` composite block, which is what the contractor app reads. This
-integration decodes it by byte offsets confirmed through differential
-running-vs-idle analysis:
+(`F_ACTCFM` etc.) with the `0x15` UNSUPPORTED sentinel — but serves the
+136-byte `HWSTATUS` composite block, which is what the contractor app reads.
+The BLE layout is the esphome-econet RS485 broadcast layout minus its 11-byte
+header — every documented field maps exactly as `BLE[i] = RS485[i + 11]`:
 
-| bytes | meaning | confidence |
+| bytes (BLE) | meaning | confidence |
 |---|---|---|
-| 2–3 | blower CFM (big-endian) | confirmed — cross-validated ratio vs contractor-app reference |
-| 6–7 | blower RPM (big-endian) | confirmed — same |
-| 10 | static pressure, centi-inWC | experimental — scaling not yet manometer-validated |
+| 2–3 | blower CFM (u16 BE) | confirmed — live values match contractor-app readings |
+| 4–5 | static pressure (raw/5280 inH₂O) | confirmed offset; `0xFFFF` unpopulated on AC-FRN1-F1-01-19 — use `STATIC_P` |
+| 6–7 | blower RPM (u16 BE) | confirmed |
+| 15 | heat stage (01 heating / 00 idle) | confirmed |
+| 39–40 | return air temp (i16 BE, 0.1 °F) | confirmed — validated against zone thermostat |
+| 99–127 | lifetime counters: low/high heat + blower cycles & hours (u24 BE), powered days (u16 BE) | confirmed — overnight increment deltas |
+
+Byte 10 is **not** static pressure despite plausible-looking values while
+running — it stays non-zero when the blower is idle. Full byte map:
+[ODU_BLE_PROTOCOL.md](./ODU_BLE_PROTOCOL.md) §7.
 
 ## Requirements
 
@@ -112,6 +122,18 @@ including the protocol document that made the multi-equipment work possible.
 Upstream pull requests were disabled at the time, so development continues
 here as a standalone project. Original license CC0 — preserved. Full credit
 to the original author for the hard part.
+
+Independently, [nijave/econet-ble](https://github.com/nijave/econet-ble)
+reverse-engineered the same protocol from the decompiled Rheem Contractor
+Android app — their notes document the BlueZ SMP pairing sequence in detail,
+and their board-address table contributed the water heater (`EcoNet-MWH`/`HWH`,
+`80 00 20 80`) entries used here in experimental support. Two independent
+methods converging on the same wire format is the best kind of validation.
+
+Thanks also to the [esphome-econet](https://github.com/esphome-econet/esphome-econet)
+community — their documented RS485 `HWSTATUS` layout made the BLE composite
+decode a matter of recognizing a constant 11-byte shift, and their water
+heater datapoint namespace seeds the experimental object dictionary.
 
 ## Safety
 

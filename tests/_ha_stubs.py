@@ -107,6 +107,10 @@ def install_stubs() -> None:
         HOURS = "h"
         DAYS = "d"
 
+    class UnitOfEnergy(str, enum.Enum):
+        WATT_HOUR = "Wh"
+        KILO_WATT_HOUR = "kWh"
+
     ha_const.CONF_ADDRESS = "address"
     ha_const.PERCENTAGE = "%"
     ha_const.REVOLUTIONS_PER_MINUTE = "rpm"
@@ -117,6 +121,7 @@ def install_stubs() -> None:
     ha_const.UnitOfElectricPotential = UnitOfElectricPotential
     ha_const.UnitOfElectricCurrent = UnitOfElectricCurrent
     ha_const.UnitOfTime = UnitOfTime
+    ha_const.UnitOfEnergy = UnitOfEnergy
     sys.modules["homeassistant.const"] = ha_const
 
     # homeassistant.config_entries
@@ -187,6 +192,7 @@ def install_stubs() -> None:
         DURATION = "duration"
         VOLUME_FLOW_RATE = "volume_flow_rate"
         POWER = "power"
+        ENERGY = "energy"
 
     class SensorStateClass(str, enum.Enum):
         MEASUREMENT = "measurement"
