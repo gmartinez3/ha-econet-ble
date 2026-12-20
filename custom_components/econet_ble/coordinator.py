@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import struct
 import time
 from datetime import timedelta
 
@@ -245,21 +246,38 @@ class OduCoordinator(DataUpdateCoordinator[dict]):
         }
 
 
-def parse_hwstatus(hexblock: str) -> dict:
-    """Slice the BLE HWSTATUS composite block into derived values.
+def _u24(buf: bytes, offset: int) -> int:
+    return (buf[offset] << 16) | (buf[offset + 1] << 8) | buf[offset + 2]
 
-    BLE layout differs from the RS485 bus broadcast (128 vs 138+ bytes);
-    offsets here were confirmed against running-vs-idle captures on
-    AC-FRN1-F1-01-19 furnace firmware.
+
+def parse_hwstatus(hexblock: str) -> dict:
+    """Slice the 136-byte BLE HWSTATUS composite block into derived values.
+
+    BLE layout strips the 11-byte RS485 header documented by esphome-econet,
+    so every field maps cleanly via BLE[i] = RS485[i + 11]. Confirmed against
+    running-vs-idle captures on AC-FRN1-F1-01-19 furnace firmware.
     """
     try:
         b = bytes(int(part, 16) for part in hexblock.split("-"))
     except ValueError:
         return {}
-    if len(b) < 11:
+    if len(b) < 8:
         return {}
-    return {
+    out: dict = {
         "HW_CFM": (b[2] << 8) + b[3],
         "HW_RPM": (b[6] << 8) + b[7],
-        "HW_STATP": round(b[10] / 100.0, 3),
     }
+    raw_statp = (b[4] << 8) + b[5]
+    if raw_statp != 0xFFFF:
+        out["HW_STATP"] = round(raw_statp / 5280.0, 3)
+    if len(b) >= 41:
+        out["HW_RTMP"] = struct.unpack(">h", b[39:41])[0] / 10.0
+    if len(b) >= 128:
+        out["HW_LHCYC"] = _u24(b, 99)
+        out["HW_HHCYC"] = _u24(b, 102)
+        out["HW_BLCYC"] = _u24(b, 105)
+        out["HW_LHHRS"] = _u24(b, 117)
+        out["HW_HHHRS"] = _u24(b, 120)
+        out["HW_BLHRS"] = _u24(b, 123)
+        out["HW_PDAYS"] = (b[126] << 8) + b[127]
+    return out

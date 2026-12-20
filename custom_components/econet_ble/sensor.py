@@ -32,6 +32,8 @@ _UNITS = {
     "V": (UnitOfElectricPotential.VOLT, SensorDeviceClass.VOLTAGE),
     "A": (UnitOfElectricCurrent.AMPERE, SensorDeviceClass.CURRENT),
     "s": (UnitOfTime.SECONDS, SensorDeviceClass.DURATION),
+    "h": (UnitOfTime.HOURS, SensorDeviceClass.DURATION),
+    "d": (UnitOfTime.DAYS, SensorDeviceClass.DURATION),
     # Temperature *difference*: keep the unit, withhold the device class
     # so Home Assistant never applies the absolute F->C conversion.
     "ΔF": (UnitOfTemperature.FAHRENHEIT, None),

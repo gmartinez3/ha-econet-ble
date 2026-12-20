@@ -104,6 +104,8 @@ def install_stubs() -> None:
 
     class UnitOfTime(str, enum.Enum):
         SECONDS = "s"
+        HOURS = "h"
+        DAYS = "d"
 
     ha_const.CONF_ADDRESS = "address"
     ha_const.PERCENTAGE = "%"

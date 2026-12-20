@@ -281,3 +281,44 @@ Clearing (writes, so: use with care):
 
 * `ALRESET\x00` — clear active alarms
 * `ALHISCLR` — clear alarm history
+
+---
+
+## 7. Furnace `HWSTATUS` composite block (BLE layout)
+
+On legacy-wired (non-communicating) furnaces such as firmware `AC-FRN1-F1-01-19`,
+individual airflow and temperature objects (`F_ACTCFM`, `F_ACTRPM`, `FURNRTMP`)
+return error dtype `0x15` (`UNSUPPORTED`). The board still serves the full
+136-byte `HWSTATUS` byte-stream (`0x84`) composite block, which is how the
+contractor app displays live CFM, RPM, return air temperature, and lifetime
+counters.
+
+The BLE `HWSTATUS` payload strips the 11-byte RS485 header documented by
+`esphome-econet`, so every field aligns cleanly via **`BLE[i] = RS485[i + 11]`**:
+
+| BLE offset | RS485 offset | Type | Field | Notes |
+|---|---|---|---|---|
+| `0` | `11` | u8 | Heat capacity | Modulating call percentage (0 when non-modulating) |
+| `1` | `12` | u8 | Compressor stage | |
+| `2:3` | `13:14` | u16 BE | **Blower CFM** | Confirmed live (`0x050A` = 1290 CFM) |
+| `4:5` | `15:16` | u16 BE | **Static pressure** | `raw / 5280` inH₂O; `0xFFFF` = unpopulated (use `STATIC_P` instead) |
+| `6:7` | `17:18` | u16 BE | **Blower RPM** | Confirmed live (`0x0514` = 1300 RPM) |
+| `10` | `21` | u8 | Undocumented | Non-zero while idle post-run — **not** static pressure (candidate: timer/state) |
+| `15` | `26` | u8 | Heat stage | `0x01` heating, `0x00` idle |
+| `16..27` | `27..38` | u8[] | State flags | `16, 17, 21, 25` active (`0x01`) while heating |
+| `28:29` | `39:40` | u16 BE | Blower min CFM | Model config (e.g. 299 / 460 CFM) |
+| `30:31` | `41:42` | u16 BE | Blower max CFM | Model config (e.g. 1300 / 2000 CFM) |
+| `32` | `43` | u8 | Furnace stages | `0x02` on 2-stage furnaces |
+| `39:40` | `50:51` | i16 BE | **Return air temp** | Tenths of °F (`0x02E0` = 73.6 °F; `0xFE70` = −40.0 °F sentinel) |
+| `41:42` | `52:53` | i16 BE | Outdoor air temp | Tenths of °F (`0xFE70` = −40.0 °F when no OAT sensor fitted) |
+| `91..98` | `102..109` | 4× u16 BE | 2-week cycle counters | Low heat, high heat, blower, powered (each ≤ lifetime counterpart) |
+| `99:101` | `110:112` | u24 BE | **Low heat lifetime cycles** | |
+| `102:104` | `113:115` | u24 BE | **High heat lifetime cycles** | |
+| `105:107` | `116:118` | u24 BE | **Blower lifetime cycles** | |
+| `108:110` | `119:121` | u24 BE | Powered lifetime cycles | |
+| `111..116` | `122..127` | 3× u16 BE | 2-week runtime hours | Low heat, high heat, blower (each ≤ lifetime counterpart) |
+| `117:119` | `128:130` | u24 BE | **Low heat lifetime hours** | |
+| `120:122` | `131:133` | u24 BE | **High heat lifetime hours** | |
+| `123:125` | `134:136` | u24 BE | **Blower lifetime hours** | |
+| `126:127` | `137:138` | u16 BE | **Powered lifetime days** | |
+| `134:135` | `145:146` | i16 BE | Unfitted temp sentinel | `0xFE70` (−40.0 °F) |

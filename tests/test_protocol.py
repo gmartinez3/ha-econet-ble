@@ -77,16 +77,43 @@ class TestProtocol(unittest.TestCase):
 
 
 class TestCoordinatorHelpers(unittest.TestCase):
-    def test_parse_hwstatus_valid_and_invalid(self) -> None:
-        raw = bytearray(16)
-        raw[2], raw[3] = 0x03, 0xE8  # 1000 CFM
-        raw[6], raw[7] = 0x02, 0xBC  # 700 RPM
-        raw[10] = 45  # 0.45 inH2O
-        hexblock = protocol.to_hex(bytes(raw))
-        self.assertEqual(
-            parse_hwstatus(hexblock),
-            {"HW_CFM": 1000, "HW_RPM": 700, "HW_STATP": 0.45},
+    def test_parse_hwstatus_real_136_byte_capture(self) -> None:
+        # Real 136-byte capture from AC-FRN1-F1-01-19 (downstairs lo-fire)
+        down_a = (
+            "00-00-03-F0-FF-FF-03-94-00-00-28-00-00-00-00-01-01-01-00-00-00-01-"
+            "00-00-00-01-00-00-01-2B-05-14-02-00-00-00-00-28-38-03-1D-FE-70-FF-"
+            "00-00-00-00-00-00-00-00-00-00-00-00-00-00-00-00-00-00-00-00-00-00-"
+            "00-00-00-00-00-00-00-00-00-00-00-00-00-00-00-00-00-00-00-00-00-00-"
+            "00-00-00-00-9B-00-29-01-0D-00-1B-00-00-9D-00-00-55-00-04-6E-00-00-"
+            "2E-00-1D-00-06-00-48-00-00-1D-00-00-11-00-01-97-00-61-00-00-00-00-"
+            "00-00-FE-70"
         )
+        parsed = parse_hwstatus(down_a)
+        self.assertEqual(parsed["HW_CFM"], 1008)
+        self.assertEqual(parsed["HW_RPM"], 916)
+        # BLE[4:6] is 0xFFFF (unpopulated), so HW_STATP must NOT be emitted
+        self.assertNotIn("HW_STATP", parsed)
+        self.assertAlmostEqual(parsed["HW_RTMP"], 79.7, places=1)
+        self.assertEqual(parsed["HW_LHCYC"], 157)
+        self.assertEqual(parsed["HW_HHCYC"], 85)
+        self.assertEqual(parsed["HW_BLCYC"], 1134)
+        self.assertEqual(parsed["HW_LHHRS"], 29)
+        self.assertEqual(parsed["HW_HHHRS"], 17)
+        self.assertEqual(parsed["HW_BLHRS"], 407)
+        self.assertEqual(parsed["HW_PDAYS"], 97)
+
+    def test_parse_hwstatus_populated_static_and_sentinels(self) -> None:
+        raw = bytearray(44)
+        raw[2], raw[3] = 0x03, 0xE8  # 1000 CFM
+        raw[4], raw[5] = 0x0A, 0x50  # 2640 / 5280 = 0.500 inH2O
+        raw[6], raw[7] = 0x02, 0xBC  # 700 RPM
+        raw[39], raw[40] = 0xFE, 0x70  # -40.0 F sentinel
+        parsed = parse_hwstatus(protocol.to_hex(bytes(raw)))
+        self.assertEqual(parsed["HW_CFM"], 1000)
+        self.assertEqual(parsed["HW_RPM"], 700)
+        self.assertEqual(parsed["HW_STATP"], 0.5)
+        self.assertEqual(parsed["HW_RTMP"], -40.0)
+        self.assertIsNone(clean("HW_RTMP", parsed["HW_RTMP"]))
         self.assertEqual(parse_hwstatus("not-hex"), {})
         self.assertEqual(parse_hwstatus("01-02-03"), {})
 

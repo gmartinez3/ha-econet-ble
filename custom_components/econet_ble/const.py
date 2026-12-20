@@ -117,15 +117,24 @@ FRN_OBJECTS: tuple[OduObject, ...] = (
     # UNSUPPORTED on legacy installs. Exposed raw while the BLE-side format
     # is confirmed; offset parsing lands once verified.
     OduObject("HWSTATUS", "Raw Status Block", None, "text", diagnostic=True, disabled_by_default=True),
-    # Derived from the HWSTATUS composite block (BLE layout, 128 bytes).
-    # Offsets confirmed by differential analysis of running-vs-idle
-    # captures on AC-FRN1-F1-01-19: CFM and RPM zero when idle, and the
-    # RPM/CFM ratio matches contractor-app reference captures.
+    # Derived from the 136-byte BLE HWSTATUS composite block.
+    # Exact offset shift vs RS485 esphome-econet layout: BLE[i] = RS485[i + 11].
+    # Offsets confirmed on AC-FRN1-F1-01-19 furnace firmware.
     OduObject("HW_CFM", "Blower CFM", "cfm", "int", derived=True),
     OduObject("HW_RPM", "Blower RPM", "rpm", "int", derived=True),
-    # Leading static-pressure candidate: byte 10, centi-inches of water
-    # column. EXPERIMENTAL: scaling not yet validated against a manometer.
+    # BLE[4:6] (RS485 x[15:16]), raw / 5280 inH2O; 0xFFFF = unpopulated
+    # (on AC-FRN1-F1-01-19 this slot is 0xFFFF and STATIC_P is the real sensor).
     OduObject("HW_STATP", "Static Pressure (Composite)", "inH2O", "float", diagnostic=True, derived=True),
+    # BLE[39:41] (RS485 x[50:51]), signed int16 in tenths of °F.
+    OduObject("HW_RTMP", "Return Air Temp (Composite)", "°F", "float", _TEMP_SENTINEL, derived=True),
+    # Tail lifetime counters: BLE[99..127] (RS485 x[110..138]).
+    OduObject("HW_LHCYC", "Low Heat Lifetime Cycles", None, "int", diagnostic=True, derived=True),
+    OduObject("HW_HHCYC", "High Heat Lifetime Cycles", None, "int", diagnostic=True, derived=True),
+    OduObject("HW_BLCYC", "Blower Lifetime Cycles", None, "int", diagnostic=True, derived=True),
+    OduObject("HW_LHHRS", "Low Heat Lifetime Hours", "h", "int", diagnostic=True, derived=True),
+    OduObject("HW_HHHRS", "High Heat Lifetime Hours", "h", "int", diagnostic=True, derived=True),
+    OduObject("HW_BLHRS", "Blower Lifetime Hours", "h", "int", diagnostic=True, derived=True),
+    OduObject("HW_PDAYS", "Powered Lifetime Days", "d", "int", diagnostic=True, derived=True),
     OduObject("F_ACTCFM", "Current CFM", "cfm", "int"),
     OduObject("F_CMDCFM", "Commanded CFM", "cfm", "int"),
     OduObject("F_ACTRPM", "Current Blower RPM", "rpm", "int"),
