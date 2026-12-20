@@ -1,5 +1,8 @@
 # EcoNet BLE HVAC — Home Assistant integration
 
+<img width="2134" height="1671" alt="IDU" src="https://github.com/user-attachments/assets/2cb57616-4c92-4586-984d-27bb6c8c271b" />
+<img width="2144" height="1565" alt="ODU" src="https://github.com/user-attachments/assets/21a9afec-fc9e-4fd9-ad49-214f76448287" />
+
 Local, cloud-free Home Assistant telemetry for Rheem/Ruud **EcoNet** HVAC
 equipment over Bluetooth LE — heat pumps **and** furnaces, air handlers, and
 package units — via an [ESPHome bluetooth_proxy](https://esphome.io/components/bluetooth_proxy/).
